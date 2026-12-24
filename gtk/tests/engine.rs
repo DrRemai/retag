@@ -15,7 +15,7 @@ struct Room {
 impl Room {
     fn new() -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("retag-test-{}-{}", std::process::id(), COUNT.fetch_add(1, SeqCst)));
+        let dir = std::env::temp_dir().join(format!("retag test %d {}-{}", std::process::id(), COUNT.fetch_add(1, SeqCst)));
         fs::create_dir_all(&dir).unwrap();
         let engine = Engine::new(&dir.join("data"), exiftool::find().expect("ExifTool is installed"));
         Self { dir, engine }
@@ -122,8 +122,10 @@ fn text_arrives_exactly_as_typed() {
         assert_eq!(r.photo.as_ref().map(|x| &x.values), Some(&edits), "{text}");
         assert_eq!(r.error, None, "{text}");
     }
-    let caption = values(&[("caption", "One\n\n\tTwo\\n\nThree")]);
+    let caption = values(&[("caption", "One\n\n\tTwo\\n &#10; $1\nme@example.com")]);
     assert_eq!(got(room.write(&p, &caption))["caption"], caption["caption"]);
+    let left = fs::read_dir(room.dir.join("data/undo")).unwrap().flat_map(|d| fs::read_dir(d.unwrap().path()).unwrap()).filter(|f| f.as_ref().unwrap().path().extension().is_some_and(|x| x == "txt")).count();
+    assert_eq!(left, 0, "nothing is left behind");
 }
 
 #[test]

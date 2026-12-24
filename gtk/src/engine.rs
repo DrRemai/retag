@@ -550,14 +550,33 @@ impl Engine {
             kept = true;
 
             let mut args: Vec<Vec<u8>> = ["-sep", SEP, "-api", "struct=2"].map(|a| a.as_bytes().to_vec()).into();
-            args.extend(tags.iter().map(|(k, v)| format!("-{k}={v}").into_bytes()));
+            let mut texts = Vec::new();
+            for (n, (k, v)) in tags.iter().enumerate() {
+                if v.contains(['\r', '\n']) {
+                    // A file is the one way to pass line breaks that every version of ExifTool leaves alone
+                    let text = backup.with_extension(format!("{n}.txt"));
+                    fs::write(&text, v).map_err(|e| why(&e))?;
+                    let mut arg = format!("-{k}<=").into_bytes();
+                    for b in path_arg(&text) {
+                        arg.extend(if b == b'%' { vec![b, b] } else { vec![b] });
+                    }
+                    args.push(arg);
+                    texts.push(text);
+                } else {
+                    args.push(format!("-{k}={v}").into_bytes());
+                }
+            }
             args.extend(["-n", "-overwrite_original"].map(|a| a.as_bytes().to_vec()));
             if let Some(from) = &job.extras_from {
                 args.extend([b"-tagsFromFile".to_vec(), path_arg(from)]);
                 args.extend(RAW_EXTRAS.iter().map(|x| format!("-EXIF:{x}<EXIF:{x}").into_bytes()));
             }
             args.push(path_arg(&file));
-            let answer = self.tool.run(&args)?;
+            let answer = self.tool.run(&args);
+            for text in texts {
+                let _ = fs::remove_file(text);
+            }
+            let answer = answer?;
             if let Some(e) = answer.error() {
                 return Err(clean(&e, &file));
             }

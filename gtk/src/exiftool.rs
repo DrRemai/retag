@@ -87,16 +87,20 @@ impl Process {
         let (ready, silent) = (format!("{{ready{}}}", self.count), format!("{{silent{}}}", self.count));
         let mut text = Vec::new();
         for a in args {
-            // With this in front, ExifTool takes the line literally apart from backslash sequences
-            text.extend_from_slice(b"#[CSTR]");
-            for b in a {
-                match b {
-                    b'\\' => text.extend_from_slice(b"\\\\"),
-                    b'\n' => text.extend_from_slice(b"\\n"),
-                    b'\r' => text.extend_from_slice(b"\\r"),
-                    b'\t' => text.extend_from_slice(b"\\t"),
-                    0 => {}
-                    b => text.push(*b),
+            // Lines are taken literally, apart from space at the start. The form for C strings is only there for paths
+            // with line breaks in them, because before version 13 it puts a backslash in front of every $ and @.
+            if !a.iter().any(|b| b"\r\n".contains(b)) && !a.first().is_some_and(|b| b"# \t".contains(b)) {
+                text.extend(a.iter().filter(|b| **b != 0));
+            } else {
+                text.extend_from_slice(b"#[CSTR]");
+                for b in a {
+                    match b {
+                        b'\\' => text.extend_from_slice(b"\\\\"),
+                        b'\n' => text.extend_from_slice(b"\\n"),
+                        b'\r' => text.extend_from_slice(b"\\r"),
+                        0 => {}
+                        b => text.push(*b),
+                    }
                 }
             }
             text.push(b'\n');

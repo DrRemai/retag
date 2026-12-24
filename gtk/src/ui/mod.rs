@@ -505,8 +505,13 @@ impl App {
         action("write", &["<Control>s"], Box::new(|app| if app.write.is_sensitive() { app.write.emit_clicked() }));
         action("data", &[], Box::new(|app| gtk::FileLauncher::new(Some(&gio::File::for_path(app.store.dir()))).launch(Some(&app.window), gio::Cancellable::NONE, |_| {})));
         action("about", &[], Box::new(|app| {
-            gtk::AboutDialog::builder().transient_for(&app.window).modal(true).program_name("Retag").logo_icon_name(APP_ID).version(env!("CARGO_PKG_VERSION"))
-                .comments("Puts metadata back on exported photos.\nExifTool does the reading and writing. Map and place names © OpenStreetMap contributors.").build().present();
+            let about = gtk::AboutDialog::builder().transient_for(&app.window).modal(true).program_name("Retag").version(env!("CARGO_PKG_VERSION"))
+                .comments("Puts metadata back on exported photos.\nExifTool does the reading and writing.\nMap and place names © OpenStreetMap contributors.").build();
+            // The icon only exists once the app is installed
+            if gtk::IconTheme::for_display(&WidgetExt::display(&app.window)).has_icon(APP_ID) {
+                about.set_logo_icon_name(Some(APP_ID));
+            }
+            about.present();
         }));
 
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
