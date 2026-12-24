@@ -39,6 +39,8 @@ You need [Node.js](https://nodejs.org) 22.15 or newer. Mac and Linux also need P
 
 The first start downloads what the app needs.
 
+A new version for Linux, made with GTK4, is being tried out. It needs no Node.js and follows your theme. See [gtk/README.md](gtk/README.md).
+
 ## Privacy
 
 Everything happens on your computer. Only the map goes online: OpenStreetMap receives the areas you view, the places you search for, and the coordinates of a spot when you ask for its city name. Photos are never sent anywhere.

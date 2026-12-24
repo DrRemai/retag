@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Retag
+GenericName=Photo metadata editor
+Comment=Put metadata back on exported photos
+Exec=retag %F
+Icon=io.github.drremai.Retag
+Categories=Graphics;Photography;GTK;
+Keywords=EXIF;IPTC;XMP;GPS;RAW;metadata;tags;lens;camera;
+MimeType=image/jpeg;image/png;image/tiff;image/webp;image/heif;image/avif;image/jxl;image/vnd.adobe.photoshop;
+StartupNotify=true

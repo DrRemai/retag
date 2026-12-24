@@ -1,0 +1,64 @@
+name: Linux version
+
+on:
+  push:
+    branches: [main, gtk4]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # There is no graphics card, so GTK draws by itself
+  GSK_RENDERER: cairo
+  LANG: C.UTF-8
+
+jobs:
+  arch-tests:
+    name: Tests on Arch
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust gtk4 libshumate perl-image-exiftool adwaita-icon-theme ttf-dejavu xorg-server-xvfb && dbus-uuidgen > /etc/machine-id
+      - uses: actions/checkout@v7
+      - run: dbus-run-session -- xvfb-run -a cargo test --locked
+        working-directory: gtk
+
+  arch-package:
+    name: Package for Arch
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust gtk4 libshumate perl-image-exiftool adwaita-icon-theme
+      - uses: actions/checkout@v7
+      - name: Build
+        # makepkg refuses to run as root
+        run: useradd -m build && chown -R build . && su build -c makepkg
+        working-directory: gtk/arch
+      - name: Install
+        run: pacman -U --noconfirm *.pkg.tar.zst && pacman -Qkk retag && desktop-file-validate /usr/share/applications/io.github.drremai.Retag.desktop
+        working-directory: gtk/arch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retag-arch
+          path: gtk/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
+  ubuntu-tests:
+    name: Tests on Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libshumate-dev libsoup-3.0-dev libimage-exiftool-perl adwaita-icon-theme xvfb xauth dbus
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: dbus-run-session -- xvfb-run -a cargo test --locked
+        working-directory: gtk
