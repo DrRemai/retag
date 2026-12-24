@@ -1,0 +1,27 @@
+{
+  "name": "retag",
+  "version": "1.0.0",
+  "description": "Batch metadata editor for exported photos: restore what was lost from the RAW, or fill it in from presets",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "test:ui": "electron test/ui.js",
+    "assets": "node scripts/assets.mjs && electron scripts/icons.js"
+  },
+  "dependencies": {
+    "exiftool-vendored": "39.6.0",
+    "leaflet": "1.9.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/roboto-flex": "5.3.2",
+    "@material-symbols/svg-400": "0.51.0",
+    "@material/material-color-utilities": "0.4.0",
+    "electron": "45.8.2"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.15"
+  }
+}
