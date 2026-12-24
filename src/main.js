@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net
 const fs = require('node:fs');
 const path = require('node:path');
 const { Engine, RAW, WRITABLE, isRaw } = require('./engine');
+const { turnOf, withTurn } = require('./preview');
 const { Store } = require('./store');
 
 app.setName('Retag');
@@ -62,26 +63,47 @@ handle('pickOne', async (title, rawOnly, start) => {
   return r.filePaths[0] ?? null;
 });
 
-handle('thumb', async (p) => {
-  const encode = (img) => (img.isEmpty() ? null : `data:image/jpeg;base64,${img.toJPEG(82).toString('base64')}`);
+handle('thumb', async (p, size, turn) => {
+  const width = Math.min(900, Math.max(400, Number(size) || 400));
+  const encode = (img, t) => (img.isEmpty() ? null : `data:image/jpeg;base64,${withTurn(img.toJPEG(82), t).toString('base64')}`);
   // The preview stored inside the file; needs no RAW codec on the computer
   const stored = async () => {
     for (const tag of ['PreviewImage', 'JpgFromRaw', 'OtherImage', 'ThumbnailImage']) {
       try {
-        const img = nativeImage.createFromBuffer(await engine.tool.extractBinaryTagToBuffer(tag, p));
-        if (!img.isEmpty()) return encode(img.resize({ width: Math.min(400, img.getSize().width) }));
+        const jpeg = await engine.tool.extractBinaryTagToBuffer(tag, p);
+        const img = nativeImage.createFromBuffer(jpeg);
+        if (!img.isEmpty()) return encode(img.resize({ width: Math.min(width, img.getSize().width) }), turnOf(jpeg) || turn);
       } catch { /* try the next one */ }
     }
     return null;
   };
   if (isRaw(p)) { const out = await stored(); if (out) return out; }
-  if (nativeImage.createThumbnailFromPath) try { const out = encode(await nativeImage.createThumbnailFromPath(p, { width: 400, height: 400 })); if (out) return out; } catch { /* no Windows thumbnail */ }
+  if (nativeImage.createThumbnailFromPath) try { const out = encode(await nativeImage.createThumbnailFromPath(p, { width, height: width })); if (out) return out; } catch { /* no Windows thumbnail */ }
   const img = nativeImage.createFromPath(p);
-  if (!img.isEmpty()) return encode(img.resize({ width: 400 }));
+  if (!img.isEmpty()) return encode(img.resize({ width }));
   // Formats only the browser engine can draw, where the system offers no thumbnail (Linux)
   const type = { '.webp': 'image/webp', '.avif': 'image/avif' }[path.extname(p).toLowerCase()];
   if (type && fs.statSync(p).size < 30e6) return `data:${type};base64,${fs.readFileSync(p).toString('base64')}`;
   return isRaw(p) ? null : stored();
+});
+
+// The whole picture, for looking at it large. Handed over as it is on disk where the interface can draw it,
+// so colours and rotation stay right; otherwise the best preview there is.
+const DRAWABLE = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif' };
+handle('preview', async (p, turn) => {
+  const type = DRAWABLE[path.extname(p).toLowerCase()];
+  if (type) return { type, bytes: await fs.promises.readFile(p) };
+  if (!isRaw(p) && nativeImage.createThumbnailFromPath) try {
+    const img = await nativeImage.createThumbnailFromPath(p, { width: 1600, height: 1600 });
+    if (!img.isEmpty()) return { type: 'image/jpeg', bytes: img.toJPEG(90) };
+  } catch { /* the system cannot draw this format */ }
+  for (const tag of ['JpgFromRaw', 'PreviewImage', 'OtherImage', 'ThumbnailImage']) {
+    try {
+      const jpeg = await engine.tool.extractBinaryTagToBuffer(tag, p);
+      if (!nativeImage.createFromBuffer(jpeg).isEmpty()) return { type: 'image/jpeg', bytes: turnOf(jpeg) ? jpeg : withTurn(jpeg, turn) };
+    } catch { /* try the next one */ }
+  }
+  return null;
 });
 
 const progress = (done, total) => win?.webContents.send('progress', done, total);

@@ -17,6 +17,8 @@ Exporting twice, say from Lightroom and then again from Photoshop for a differen
 - **Presets** for cameras, lenses, places and credits. Save one from any photo that has the values.
 - **Places** from a map, a search, coordinates, or a phone picture taken at the same spot.
 - **Batch editing** of more than 20 fields, including moving the time when the camera clock was wrong.
+- **Finds what is missing.** Show only the photos without a lens, a date, a place or any metadata, and sort by name or date taken.
+- **A closer look.** Make the photos bigger with the slider, or press the space bar to see one large. RAW files show the preview stored inside them.
 - **Careful with your files.** RAW files are never changed. Every photo is read again after writing to check that the values were saved, and the last three writes can be undone exactly.
 
 ## Files it works with

@@ -22,6 +22,9 @@ const text = (sel) => js(`return document.querySelector(${JSON.stringify(sel)}).
 const value = (key) => js(`return document.getElementById('f-${key}').value`);
 const type = (id, v) => js(`const n = document.getElementById(${JSON.stringify(id)}); n.focus(); n.value = ${JSON.stringify(v)}; n.dispatchEvent(new Event('input', { bubbles: true })); n.blur(); n.dispatchEvent(new Event('blur'));`);
 const answer = (...p) => { dialog.showOpenDialog = async () => ({ filePaths: p }); };
+const press = (key, sel) => js(`(${sel ? `document.querySelector(${JSON.stringify(sel)})` : 'document.activeElement'}).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));`);
+const pick = (id, v) => js(`const n = document.getElementById('${id}'); n.value = '${v}'; n.dispatchEvent(new Event('change', { bubbles: true }));`);
+const names = (extra = '') => js(`return [...document.querySelectorAll('.photo:not([hidden])${extra}')].map((n) => n.querySelector('.name').textContent)`);
 const card = (name) => `.photo[data-path$="${name}"]`;
 async function until(code, what = code) {
   for (let i = 0; i < 150; i++) { if (await js(`return Boolean(${code})`)) return; await new Promise((r) => setTimeout(r, 100)); }
@@ -55,13 +58,36 @@ app.whenReady().then(async () => {
   if (win.webContents.isLoading()) await new Promise((r) => win.webContents.once('did-finish-load', r));
   await until(`document.body.dataset.ready`); await shot('1-empty');
 
-  step = 'add photos'; answer(photosDir); await click('#addFolder'); await said('Added 4');
+  step = 'add photos'; answer(photosDir); await click('#add'); await until(`document.querySelector('#addMenu:popover-open')`, 'the Add menu'); await shot('1b-menu');
+  await click('#addFolder'); assert.equal(await js(`return document.getElementById('addMenu').matches(':popover-open')`), false); await said('Added 4');
   await until(`document.querySelectorAll('.frame img').length === 4`, 'four thumbnails'); await shot('2-added');
   assert.equal(await text(card('Lake.jpg') + ' .sub'), 'No metadata');
 
   step = 'restore from RAW'; answer(rawDir); await click('#restore'); await click('#rawFolder');
   await until(`document.querySelectorAll('.match').length === 4`); await shot('3-restore');
   assert.equal(await text('#restoreGo'), 'Restore 3 photos'); await click('#restoreGo'); await said('Restored 3 photos'); await shot('4-restored');
+
+  step = 'filter'; assert.deepEqual(await names(), ['DSC01234.jpg', 'DSC01234_16x9.jpg', 'DSC01234_phone.png', 'Lake.jpg']);
+  await pick('show', 'lens'); assert.deepEqual(await names(), ['Lake.jpg']);
+  assert.deepEqual(await names('[aria-selected=true]'), ['Lake.jpg'], 'hidden photos are not selected'); assert.equal(await text('#count'), '1 of 1 selected'); await shot('4b-filter');
+  await type('f-lensModel', 'Test lens'); await click('#apply'); await said('It is no longer under “No lens”'); assert.deepEqual(await names(), []);
+  assert.equal(await text('#nothingText'), 'Every photo has a lens now'); assert.equal(await js(`return document.getElementById('apply').disabled`), true); await shot('4c-nothing');
+  await click('#statusUndo'); await said('Put 1 photo back'); assert.deepEqual(await names(), ['Lake.jpg'], 'undo brings it back under the filter');
+  await pick('show', 'place'); await click('#selectNone'); assert.equal(await text('#count'), '4 of 4 photos'); await pick('show', 'all');
+
+  step = 'order'; await pick('sort', 'nameDown'); assert.deepEqual(await names(), ['Lake.jpg', 'DSC01234_phone.png', 'DSC01234_16x9.jpg', 'DSC01234.jpg']);
+  await pick('sort', 'newest'); assert.equal((await names()).at(-1), 'Lake.jpg', 'no date comes last'); await pick('sort', 'oldest'); assert.equal((await names()).at(-1), 'Lake.jpg'); await pick('sort', 'name');
+  step = 'size'; const height = () => js(`return document.querySelector('.frame').getBoundingClientRect().height`);
+  const before = await height();
+  await js(`const n = document.getElementById('size'); n.value = 380; n.dispatchEvent(new Event('input')); n.dispatchEvent(new Event('change'));`); assert.ok(await height() > before * 1.9); await shot('4d-large');
+  await js(`const n = document.getElementById('size'); n.value = 188; n.dispatchEvent(new Event('input')); n.dispatchEvent(new Event('change'));`);
+
+  step = 'large preview'; const open = () => js(`return document.getElementById('viewer').open`);
+  await js(`document.querySelector(${JSON.stringify(card('DSC01234.jpg'))}).focus()`); await press(' '); assert.ok(await open()); assert.equal(await text('#viewName'), 'DSC01234.jpg'); assert.equal(await text('#viewCount'), '1 of 4');
+  await until(`document.getElementById('viewImage').src.startsWith('blob:')`, 'the full picture'); await shot('4e-viewer');
+  await press('ArrowRight', '#stage'); await press('ArrowRight', '#stage'); assert.equal(await text('#viewName'), 'DSC01234_phone.png'); await until(`document.getElementById('viewImage').src.startsWith('blob:') && document.getElementById('viewImage').naturalWidth > 0`);
+  await press(' ', '#stage'); assert.equal(await open(), false); await until(`document.activeElement.dataset.path?.endsWith('DSC01234_phone.png')`, 'focus on the photo last seen');
+  assert.deepEqual(await names('[aria-selected=true]'), [], 'looking does not select');
 
   step = 'preset and typed values'; await click(card('Lake.jpg')); await click('.chip'); await click('#form .group:nth-child(2) .group-head'); await click('#form .group:nth-child(3) .group-head');
   await type('f-lensModel', 'FE 85mm F1.8'); await type('f-focalLength', '85mm'); await type('f-exposureTime', 'fast');
@@ -81,6 +107,7 @@ app.whenReady().then(async () => {
   step = 'presets survive'; assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'data', 'presets.json'), 'utf8')).length, 2);
   await click('#managePresets'); await shot('10-manage'); await click('#manageDialog .filled');
 
+  step = 'choices are kept'; const kept = JSON.parse(fs.readFileSync(path.join(root, 'data', 'settings.json'), 'utf8')); assert.equal(kept.sort, 'name'); assert.equal(kept.size, 188);
   step = 'light and dark'; await click('#theme'); await shot('11-light'); await click('#theme'); await shot('11-dark');
   if (process.env.RETAG_ONLINE) {
     step = 'map'; await js(`openGroup('place', true)`); await click('#openMap'); await js(`document.getElementById('search').value = 'Tihany'; document.getElementById('searchForm').requestSubmit();`);

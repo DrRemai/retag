@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'">
 <title>Retag</title>
 <link rel="stylesheet" href="../../node_modules/leaflet/dist/leaflet.css">
 <link rel="stylesheet" href="theme.css">
@@ -14,9 +14,12 @@
   <span class="wordmark">Retag</span>
   <span class="gap"></span>
   <button id="undo" class="btn text" data-icon="undo" disabled>Undo last write</button>
-  <button id="restore" class="btn outlined" data-icon="settings_backup_restore">Restore from RAW</button>
-  <button id="addFolder" class="btn outlined" data-icon="create_new_folder">Add folder</button>
-  <button id="addPhotos" class="btn filled" data-icon="add_photo_alternate">Add photos</button>
+  <button id="restore" class="btn tonal" data-icon="settings_backup_restore">Restore from RAW</button>
+  <button id="add" class="btn filled" data-icon="add" popovertarget="addMenu" aria-haspopup="menu">Add<span class="drop" data-icon="arrow_drop_down"></span></button>
+  <div id="addMenu" class="menu" popover role="menu" aria-label="Add">
+    <button id="addPhotos" role="menuitem" data-icon="add_photo_alternate">Photos</button>
+    <button id="addFolder" role="menuitem" data-icon="create_new_folder">A whole folder</button>
+  </div>
   <button id="theme" class="iconbtn"></button>
 </header>
 <div id="progress" class="progress" role="progressbar" aria-label="Progress" hidden><i></i></div>
@@ -24,16 +27,26 @@
 <main class="pane sheet">
   <div class="selectbar" id="selectbar" hidden>
     <span id="count"></span>
-    <span class="gap"></span>
-    <button id="selectAll" class="iconbtn" data-icon="select_all" title="Select all" aria-label="Select all"></button>
-    <button id="selectNone" class="iconbtn" data-icon="deselect" title="Select none" aria-label="Select none"></button>
-    <button id="remove" class="iconbtn" data-icon="playlist_remove" title="Take off this list (the files stay where they are)" aria-label="Take off this list"></button>
+    <div class="view">
+      <div class="pick" data-icon="filter_list"><select id="show" aria-label="Which photos to show" title="Show only the photos that still lack something. RAW files are left out, because they are never changed."></select></div>
+      <div class="pick" data-icon="sort"><select id="sort" aria-label="Order" title="Order"></select></div>
+      <label class="size" data-icon="photo_size_select_large" title="Photo size"><input id="size" type="range" min="140" max="380" step="8" aria-label="Photo size"></label>
+    </div>
+    <div class="row tight">
+      <button id="selectAll" class="iconbtn" data-icon="select_all" title="Select all" aria-label="Select all"></button>
+      <button id="selectNone" class="iconbtn" data-icon="deselect" title="Select none" aria-label="Select none"></button>
+      <button id="remove" class="iconbtn" data-icon="playlist_remove" title="Take off this list (the files stay where they are)" aria-label="Take off this list"></button>
+    </div>
   </div>
   <div id="grid" class="grid" role="listbox" aria-multiselectable="true" aria-label="Photos"></div>
   <div id="empty" class="empty">
     <div class="art" data-icon="add_photo_alternate" aria-hidden="true"></div>
     <h1>Drop your exported photos here</h1>
     <p>Add single photos or whole folders. You can add RAW files too, to copy their metadata. They are never changed.</p>
+  </div>
+  <div id="nothing" class="empty" hidden>
+    <h2 id="nothingText"></h2>
+    <button id="showAll" class="btn tonal">Show all photos</button>
   </div>
 </main>
 
@@ -101,6 +114,21 @@
     <label class="check"><input type="radio" name="mode" value="replace"> Everything the RAW has, replacing what is there</label>
   </fieldset>
   <div class="actions"><button id="restoreCancel" class="btn text">Cancel</button><button id="restoreGo" class="btn filled" disabled>Restore</button></div>
+</dialog>
+
+<dialog id="viewer" aria-labelledby="viewName">
+  <div class="viewbar">
+    <div><h2 id="viewName"></h2><p id="viewInfo" class="help"></p></div>
+    <span id="viewCount" class="help"></span>
+    <button id="viewReveal" class="iconbtn" data-icon="folder_open" title="Show the file in its folder" aria-label="Show the file in its folder"></button>
+    <button id="viewClose" class="iconbtn" data-icon="close" title="Close (Space)" aria-label="Close"></button>
+  </div>
+  <div id="stage" class="stage" tabindex="-1" autofocus>
+    <img id="viewImage" alt="">
+    <p id="viewNone" class="help" hidden>This file holds no picture that can be shown here.</p>
+    <button id="viewBack" class="iconbtn" data-icon="chevron_left" title="Previous photo (left arrow)" aria-label="Previous photo"></button>
+    <button id="viewNext" class="iconbtn" data-icon="chevron_right" title="Next photo (right arrow)" aria-label="Next photo"></button>
+  </div>
 </dialog>
 
 <script src="../../node_modules/leaflet/dist/leaflet.js"></script>

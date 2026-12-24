@@ -49,9 +49,11 @@ const thumbs = new IntersectionObserver((entries) => {
 }, { root: $('grid'), rootMargin: '400px' });
 
 async function loadThumb(p) {
-  const src = await api.thumb(p).catch(() => null);
+  const width = thumbWidth();
+  photos.get(p).thumbWidth = width;
+  const src = await api.thumb(p, width, photos.get(p).turn).catch(() => null);
   const frame = photos.get(p)?.card.querySelector('.frame');
-  if (frame) frame.replaceChildren(src ? el('img', { src, alt: '', draggable: false }) : el('span', { textContent: 'No preview' }));
+  if (frame && photos.get(p).thumbWidth === width) frame.replaceChildren(src ? el('img', { src, alt: '', draggable: false }) : el('span', { textContent: 'No preview' }));
 }
 
 const addPaths = guard(async (paths) => {
@@ -61,14 +63,15 @@ const addPaths = guard(async (paths) => {
   const fresh = all.filter((p) => !photos.has(p));
   if (!fresh.length) return say(all.length ? 'Those photos are already on the list' : 'No photos found there that this app can read', { bad: !all.length });
   // New exports are selected straight away, ready to tag
-  selected.clear();
+  selected.clear(); view.show = 'all';
   for (const p of fresh) {
     const card = el('div', { className: 'photo', tabIndex: 0 });
     card.setAttribute('role', 'option'); card.dataset.path = p;
-    card.append(el('div', { className: 'frame' }), el('div', { className: 'tick' }, icon('check')), el('div', { className: 'name', textContent: p.split(/[\\/]/).pop(), title: p }), el('div', { className: 'sub', textContent: 'Reading' }));
+    card.append(el('div', { className: 'frame' }), el('div', { className: 'tick' }, icon('check')), zoom(p), el('div', { className: 'name', textContent: p.split(/[\\/]/).pop(), title: p }), el('div', { className: 'sub', textContent: 'Reading' }));
     photos.set(p, { path: p, name: p.split(/[\\/]/).pop(), values: {}, loading: true, card });
     $('grid').append(card);
   }
+  render();
   let done = 0;
   await Promise.all(fresh.map(async (p) => {
     const info = await api.read(p);
@@ -100,8 +103,128 @@ function update(info, problem = null) {
   if (p.error || problem) p.card.append(el('div', { className: 'note' }, icon('error'), el('span', { textContent: p.error || problem })));
 }
 
+/* ---------- Filter, order and size ---------- */
+const view = { show: 'all', sort: 'name', size: 188 };
+let shown = []; // paths on screen, in order
+const lacks = (p, what) => (what === 'bare' ? CHECKS.every(([k]) => !has[k](p.values)) : !has[what](p.values));
+const SHOW = { all: 'All photos', bare: 'No metadata', ...Object.fromEntries(CHECKS.map(([k, word]) => [k, `No ${word}`])) };
+const fits = (p, what) => what === 'all' || (!p.raw && !p.loading && !p.error && lacks(p, what));
+// A photo with a problem stays in sight, whatever the filter, so its message can be read
+const isShown = (p) => fits(p, view.show) || Boolean(p.problem);
+
+const { compare } = new Intl.Collator(undefined, { numeric: true });
+const stem = (p) => p.name.replace(/\.[^.]+$/, '');
+const byName = (a, b) => compare(stem(a), stem(b)) || compare(a.path, b.path);
+// Photos without a date come last either way
+const byDate = (way) => (a, b) => {
+  const [x, y] = [a.values.date, b.values.date];
+  return x === y ? byName(a, b) : !x ? 1 : !y ? -1 : x < y ? -way : way;
+};
+const SORT = { name: ['Name, A to Z', byName], nameDown: ['Name, Z to A', (a, b) => byName(b, a)], oldest: ['Oldest first', byDate(1)], newest: ['Newest first', byDate(-1)] };
+
+function arrange() {
+  const order = [...photos.values()].sort(SORT[view.sort][1]);
+  shown = [];
+  for (const p of order) {
+    const on = isShown(p);
+    p.card.hidden = !on;
+    // What cannot be seen is never selected, so nothing is written to a hidden photo
+    if (on) shown.push(p.path); else selected.delete(p.path);
+  }
+  if (anchor && !shown.includes(anchor)) anchor = null;
+  const cards = $('grid').children;
+  if (order.some((p, i) => cards[i] !== p.card)) {
+    const focused = document.activeElement;
+    $('grid').append(...order.map((p) => p.card));
+    if (focused?.closest('.photo')) focused.focus({ preventScroll: true });
+  }
+  for (const o of $('show').options) {
+    const n = [...photos.values()].filter((p) => fits(p, o.value)).length;
+    const text = `${SHOW[o.value]} (${n})`;
+    if (o.textContent !== text) o.textContent = text;
+    o.disabled = !n && o.value !== view.show;
+  }
+  $('show').value = view.show;
+  $('show').parentElement.classList.toggle('on', view.show !== 'all');
+  $('grid').hidden = !shown.length;
+  $('nothing').hidden = !photos.size || shown.length > 0;
+  $('nothingText').textContent = view.show === 'bare' ? 'Every photo has some metadata now' : view.show === 'all' ? '' : `Every photo has a ${CHECKS.find(([k]) => k === view.show)[1]} now`;
+}
+function showOnly(what) { view.show = what; render(); $('grid').scrollTop = 0; }
+
+// Sharp thumbnails at any size, without loading more than the size needs
+const thumbWidth = () => (view.size * 1.2 * devicePixelRatio > 400 ? 900 : 400);
+function resize(size) {
+  view.size = size;
+  $('grid').style.setProperty('--size', `${size}px`);
+  const r = $('size'); r.value = size; r.style.setProperty('--fill', `${((size - r.min) / (r.max - r.min)) * 100}%`);
+}
+$('show').append(...Object.keys(SHOW).map((k) => el('option', { value: k })));
+$('sort').append(...Object.entries(SORT).map(([k, [text]]) => el('option', { value: k, textContent: text })));
+$('show').onchange = () => showOnly($('show').value);
+$('showAll').onclick = () => showOnly('all');
+$('sort').onchange = () => { view.sort = $('sort').value; remember({ sort: view.sort }); render(); $('grid').scrollTop = 0; };
+$('size').oninput = () => resize(Number($('size').value));
+$('size').onchange = () => { remember({ size: view.size }); for (const p of photos.values()) if (p.thumbWidth < thumbWidth()) thumbs.observe(p.card); };
+
+/* ---------- Large preview ---------- */
+let viewing = null, viewUrl = null;
+function zoom(p) {
+  const b = iconButton('zoom_in', 'See it large (Space)');
+  // The keyboard has the space bar for this, so the button is only there for the mouse
+  b.classList.add('zoom'); b.tabIndex = -1; b.setAttribute('aria-hidden', 'true');
+  b.onclick = (e) => { e.stopPropagation(); openViewer(p); };
+  b.ondblclick = (e) => e.stopPropagation();
+  return b;
+}
+function openViewer(p) { $('viewer').showModal(); view1(p); }
+async function view1(path) {
+  const p = photos.get(path); viewing = path;
+  const at = shown.indexOf(path);
+  $('viewName').textContent = p.name; $('viewName').title = path;
+  $('viewInfo').textContent = ['camera', 'lens', 'exposure', 'date'].flatMap((g) => LINES[g]).filter(([k]) => k !== 'make' && p.values[k]).map(([k, fmt = (v) => v]) => fmt(p.values[k])).join(', ') || p.card.querySelector('.sub').textContent;
+  $('viewCount').textContent = `${at + 1} of ${shown.length}`;
+  $('viewBack').disabled = at <= 0; $('viewNext').disabled = at >= shown.length - 1;
+  // The thumbnail fills in until the real picture has loaded
+  const img = $('viewImage'); const small = p.card.querySelector('.frame img')?.src;
+  img.classList.add('waiting'); img.hidden = !small; $('viewNone').hidden = true;
+  if (small) img.src = small; else img.removeAttribute('src');
+  const big = await api.preview(path, p.turn).catch(() => null);
+  if (viewing !== path) return; // already on to the next one
+  let url = null;
+  if (big) {
+    url = URL.createObjectURL(new Blob([big.bytes], { type: big.type }));
+    const test = el('img', { src: url });
+    try { await test.decode(); } catch { URL.revokeObjectURL(url); url = null; }
+    if (viewing !== path) { if (url) URL.revokeObjectURL(url); return; }
+  }
+  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  viewUrl = url;
+  if (url) { img.src = url; img.hidden = false; }
+  img.classList.remove('waiting');
+  $('viewNone').hidden = Boolean(url || small);
+}
+function step(by) { const next = shown[shown.indexOf(viewing) + by]; if (next) view1(next); }
+$('viewBack').onclick = () => step(-1);
+$('viewNext').onclick = () => step(1);
+// Keeps the keyboard on the picture, so the space bar still closes it after using the mouse
+for (const id of ['viewBack', 'viewNext']) $(id).onmousedown = (e) => e.preventDefault();
+$('viewClose').onclick = () => $('viewer').close();
+$('viewReveal').onclick = () => api.reveal(viewing);
+$('viewer').addEventListener('click', (e) => { if (e.target === $('viewer') || e.target === $('stage')) $('viewer').close(); });
+$('viewer').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); }
+  if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) $('viewer').close(); }
+});
+$('viewer').addEventListener('close', () => {
+  photos.get(viewing)?.card.focus(); viewing = null;
+  $('viewImage').removeAttribute('src');
+  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  viewUrl = null;
+});
+
 function selectClick(path, ev) {
-  const order = [...photos.keys()];
+  const order = shown;
   if (ev.shiftKey && anchor && photos.has(anchor)) {
     const [a, b] = [order.indexOf(anchor), order.indexOf(path)].sort((x, y) => x - y);
     if (!ev.ctrlKey && !ev.metaKey) selected.clear();
@@ -117,26 +240,28 @@ $('grid').addEventListener('click', (e) => {
   const card = e.target.closest('.photo');
   if (card) selectClick(card.dataset.path, e); else { selected.clear(); render(); }
 });
-$('grid').addEventListener('dblclick', (e) => { const c = e.target.closest('.photo'); if (c) api.reveal(c.dataset.path); });
+$('grid').addEventListener('dblclick', (e) => { const c = e.target.closest('.photo'); if (c) openViewer(c.dataset.path); });
 $('grid').addEventListener('keydown', (e) => {
   const card = e.target.closest('.photo');
   if (!card) return;
-  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); selectClick(card.dataset.path, { ctrlKey: e.key === ' ', shiftKey: e.shiftKey }); }
+  if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); if (!e.repeat) openViewer(card.dataset.path); }
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); selectClick(card.dataset.path, { ctrlKey: e.key === ' ', shiftKey: e.shiftKey }); }
   const cols = getComputedStyle($('grid')).gridTemplateColumns.split(' ').length;
   const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
-  if (step) { e.preventDefault(); [...$('grid').children][[...$('grid').children].indexOf(card) + step]?.focus(); }
+  if (step) { e.preventDefault(); photos.get(shown[shown.indexOf(card.dataset.path) + step])?.card.focus(); }
 });
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]') || e.target.matches('input, textarea, select')) return;
+  if (document.querySelector('dialog[open]') || e.target.matches('input, textarea, select, option')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
+  if (e.key === ' ' && e.target === document.body && !e.repeat) { const first = shown.find((p) => selected.has(p)); if (first) { e.preventDefault(); openViewer(first); } }
   if (e.key === 'Delete' || (e.metaKey && e.key === 'Backspace')) removeSelected();
 });
-const selectAll = () => { photos.forEach((_, p) => selected.add(p)); render(); };
+const selectAll = () => { shown.forEach((p) => selected.add(p)); render(); };
 function removeSelected() {
   if (writing) return;
   for (const p of selected) { photos.get(p).card.remove(); photos.delete(p); }
   selected.clear(); render();
-  if (!photos.size) $('addPhotos').focus();
+  if (!photos.size) $('add').focus();
 }
 
 const targets = () => [...photos.values()].filter((p) => selected.has(p.path) && p.writable && !p.error && !p.loading);
@@ -260,10 +385,11 @@ function renderField(key, typing = false) {
 }
 
 function render() {
+  arrange();
   for (const [p, info] of photos) info.card.setAttribute('aria-selected', selected.has(p));
   $('empty').hidden = photos.size > 0;
   $('selectbar').hidden = photos.size === 0;
-  $('count').textContent = selected.size ? `${selected.size} of ${photos.size} selected` : plural(photos.size, 'photo');
+  $('count').textContent = selected.size ? `${selected.size} of ${shown.length} selected` : view.show === 'all' ? plural(photos.size, 'photo') : `${shown.length} of ${plural(photos.size, 'photo')}`;
   for (const k of Object.keys(boxes)) renderField(k);
   renderRest();
 }
@@ -286,7 +412,7 @@ function renderRest() {
   $('discard').disabled = writing || !changes;
   $('restore').disabled = writing || !targets().length;
   $('fillFrom').disabled = writing;
-  $('selectAll').disabled = selected.size === photos.size;
+  $('selectAll').disabled = selected.size === shown.length;
   $('selectNone').disabled = $('remove').disabled = !selected.size;
 }
 
@@ -304,7 +430,10 @@ async function write(job, verb) {
     const bad = results.filter((r) => !r.ok).length;
     const good = results.length - bad;
     if (bad) say(`${good ? `${verb} ${plural(good, 'photo')}. ` : ''}${plural(bad, 'photo')} had a problem, shown under the photo.`, { bad: true });
-    else say(`${verb} ${plural(good, 'photo')}`, { undo: true });
+    else {
+      const gone = results.filter((r) => photos.has(r.path) && !isShown(photos.get(r.path))).length;
+      say(`${verb} ${plural(good, 'photo')}${gone ? `. ${gone === good ? (good === 1 ? 'It is' : 'They are') : `${gone} of them ${gone === 1 ? 'is' : 'are'}`} no longer under “${SHOW[view.show]}”.` : ''}`, { undo: true });
+    }
     return bad === 0;
   } finally { writing = false; progress(0, 0); await refreshUndo(); render(); }
 }
@@ -505,11 +634,13 @@ async function findRaws(folder) {
   if (mine !== search) return; // another folder was chosen meanwhile
   matches = found; $('rawPath').textContent = folder; $('rawPath').title = folder; renderMatches();
 }
+// RAWs that share a name differ by folder, so only the part below the chosen folder is shown
+const below = (p) => { const f = $('rawPath').title; const same = (s) => s.replaceAll('\\', '/'); return same(p).startsWith(same(f)) ? p.slice(f.length).replace(/^[\\/]+/, '') : p; };
 function renderMatches() {
   $('matches').replaceChildren(...matches.map((m) => {
     let source;
     if (m.candidates.length > 1) {
-      source = el('select', {}, el('option', { value: '', textContent: `${m.candidates.length} RAWs share this name. Choose one` }), ...m.candidates.map((c) => el('option', { value: c, textContent: c, selected: c === m.choice })));
+      source = el('select', {}, el('button', {}, document.createElement('selectedcontent')), el('option', { value: '', textContent: `${m.candidates.length} RAWs share this name. Choose one` }), ...m.candidates.map((c) => el('option', { value: c, textContent: below(c), title: c, selected: c === m.choice })));
       source.setAttribute('aria-label', `RAW for ${photos.get(m.path).name}`);
       source.onchange = () => { m.choice = source.value || null; count(); };
     } else source = el('span', { textContent: m.choice ? m.choice.split(/[\\/]/).pop() : 'No RAW with a matching name', title: m.choice || '', className: m.choice ? '' : 'none' });
@@ -543,6 +674,15 @@ $('theme').onclick = () => {
 };
 
 /* ---------- Start ---------- */
+const addMenu = $('addMenu');
+addMenu.addEventListener('toggle', (e) => { $('add').setAttribute('aria-expanded', e.newState === 'open'); if (e.newState === 'open') addMenu.querySelector('button').focus(); });
+addMenu.addEventListener('click', () => addMenu.hidePopover());
+addMenu.addEventListener('keydown', (e) => {
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const items = [...addMenu.querySelectorAll('button')];
+  items[(items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+});
 $('addPhotos').onclick = guard(async () => addPaths(await api.pickPhotos()));
 $('addFolder').onclick = guard(async () => { const f = await api.pickFolder('Add a folder of photos', settings.photoFolder); if (f) { remember({ photoFolder: f }); await addPaths([f]); } });
 $('selectAll').onclick = selectAll;
@@ -562,6 +702,9 @@ addEventListener('drop', (e) => { e.preventDefault(); depth = 0; sheet.classList
   $('presetGroup').append(...F.GROUPS.map((g) => el('option', { value: g.id, textContent: g.label })));
   [presets, settings] = await Promise.all([api.presets(), api.settings()]);
   for (const id of settings.open || []) if (sections[id]) openGroup(id, true);
+  if (Object.hasOwn(SORT, settings.sort)) view.sort = settings.sort;
+  $('sort').value = view.sort;
+  resize(Math.min(380, Math.max(140, Number(settings.size) || view.size)));
   showTheme();
   await refreshUndo(); render();
   document.body.dataset.ready = 'yes';

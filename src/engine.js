@@ -264,7 +264,10 @@ class Engine {
   }
   async read(file) {
     const base = { path: file, name: path.basename(file), dir: path.dirname(file), raw: isRaw(file), writable: isWritable(file) };
-    try { return { ...base, values: toValues(await this.readTags(file)) }; }
+    try {
+      const t = await this.readTags(file);
+      return { ...base, ...(base.raw && { turn: Number(t['IFD0:Orientation']) || 1 }), values: toValues(t) };
+    }
     catch (e) { return { ...base, values: {}, error: clean(e) }; }
   }
 
