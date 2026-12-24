@@ -276,21 +276,23 @@ pub fn days_in_month(y: i64, m: i64) -> i64 {
 
 /// Reads the date and time at the start of a text, and returns what follows it as well
 fn read_date(s: &str) -> Option<(i64, &str)> {
-    let s = s.trim();
-    let part = |from: usize, len: usize, before: &str| -> Option<i64> {
-        if from > 0 && !before.contains(char::from(*s.as_bytes().get(from - 1)?)) {
+    let mut rest = s.trim();
+    let mut part = |before: &str, least: usize, most: usize| -> Option<i64> {
+        let t = if before.is_empty() { rest } else { rest.strip_prefix(|c| before.contains(c))? };
+        let n = t.bytes().take(most).take_while(u8::is_ascii_digit).count();
+        if n < least {
             return None;
         }
-        let t = s.get(from..from + len)?;
-        t.bytes().all(|b| b.is_ascii_digit()).then(|| t.parse().ok())?
+        rest = &t[n..];
+        t[..n].parse().ok()
     };
-    let (y, mo, d) = (part(0, 4, "")?, part(5, 2, "-:")?, part(8, 2, "-:")?);
-    let (h, mi) = (part(11, 2, "T ")?, part(14, 2, ":")?);
-    let (sec, end) = part(17, 2, ":").map_or((0, 16), |x| (x, 19));
+    let (y, mo, d) = (part("", 4, 4)?, part("-:", 1, 2)?, part("-:", 1, 2)?);
+    let (h, mi) = (part("T ", 1, 2)?, part(":", 2, 2)?);
+    let sec = part(":", 2, 2).unwrap_or(0);
     if y < 1 || !(1..=12).contains(&mo) || d < 1 || d > days_in_month(y, mo) || h > 23 || mi > 59 || sec > 59 {
         return None;
     }
-    Some((days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + sec, &s[end..]))
+    Some((days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + sec, rest))
 }
 pub fn parse_date(s: &str) -> Option<i64> {
     read_date(s).map(|(t, _)| t)

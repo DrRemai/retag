@@ -1,0 +1,14 @@
+/* Only sizes and emphasis. Colours come from the GTK theme, by the names every theme defines.
+   Rules in ~/.config/gtk-4.0/gtk.css win over these. */
+retag-photo { padding: 8px; }
+/* Selected photos get a tint instead of a solid block, so they can still be judged */
+.retag-photos > child:selected { background-color: alpha(@theme_selected_bg_color, 0.32); color: @theme_text_color; }
+retag-photo .complete { opacity: 1; font-weight: bold; }
+.caption { font-size: smaller; }
+.heading { font-weight: bold; }
+.retag-panel expander-widget > box > title { padding: 6px 0; }
+.retag-field.changed > label { font-weight: bold; }
+.retag-badge { background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; border-radius: 99px; padding: 0 7px; font-size: smaller; font-weight: bold; }
+.retag-presets button { padding: 3px 12px; min-height: 24px; }
+.retag-pin { color: @theme_selected_bg_color; -gtk-icon-size: 36px; }
+.retag-large { background-color: @theme_bg_color; }

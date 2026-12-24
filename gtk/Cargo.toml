@@ -15,6 +15,11 @@ futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
+# Drives the real window, which GTK only allows on the main thread
+[[test]]
+name = "window"
+harness = false
+
 [profile.release]
 lto = "thin"
 strip = true

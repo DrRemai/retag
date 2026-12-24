@@ -21,6 +21,9 @@ impl Store {
         fs::create_dir_all(dir)?;
         Ok(Self { dir: dir.into() })
     }
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
     fn load<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
         let file = self.dir.join(name);
         let text = fs::read(&file).ok()?;
