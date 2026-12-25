@@ -898,7 +898,8 @@ impl App {
         if let Some(days) = &b.calendar
             && let Some(d) = f::parse_date(edit.as_deref().unwrap_or(&now.value)).and_then(|t| glib::DateTime::from_unix_utc(t).ok())
         {
-            self.quietly(|| days.set_date(Some(&d)));
+            // Setting the property `date` instead would need GTK 4.20
+            self.quietly(|| days.select_day(&d));
         }
     }
 
