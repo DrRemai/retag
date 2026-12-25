@@ -60,7 +60,8 @@ pub struct Photo {
 pub struct Job {
     pub path: PathBuf,
     pub edits: Values,
-    pub extras_from: Option<PathBuf>,
+    /// Further tags, written as they are
+    pub extras: Vec<(String, String)>,
     pub failed: Option<String>,
 }
 #[derive(Clone, Debug)]
@@ -306,6 +307,12 @@ pub fn to_tags(edits: &Values, now: &Values, raw: &Tags) -> Result<Vec<(String, 
     Ok(t)
 }
 
+/// The shooting details without a box of their own
+fn extras(raw: &Tags) -> Vec<(String, String)> {
+    let find = |name: &str| ["ExifIFD", "IFD0"].iter().find_map(|group| raw.get(&format!("{group}:{name}")));
+    RAW_EXTRAS.iter().filter_map(|name| Some((format!("EXIF:{name}"), text(find(name)?)))).collect()
+}
+
 /// What the file should say once the edits are written
 fn expected(edits: &Values, now: &Values) -> Values {
     let mut want = edits.clone();
@@ -393,10 +400,12 @@ impl Drop for Busy<'_> {
 
 impl Engine {
     pub fn new(data: &Path, program: PathBuf) -> Self {
+        // Without this folder there are no undo copies either, and then nothing gets written
+        let home = if fs::create_dir_all(data).is_ok() { data.to_path_buf() } else { std::env::temp_dir() };
         Self {
             backups: data.join("undo"),
-            tool: ExifTool::new(program.clone(), WORKERS, true),
-            raw_tool: ExifTool::new(program, WORKERS, false),
+            tool: ExifTool::new(program.clone(), home.clone(), WORKERS, true),
+            raw_tool: ExifTool::new(program, home, WORKERS, false),
             busy: AtomicBool::new(false),
             done: AtomicUsize::new(0),
         }
@@ -442,15 +451,17 @@ impl Engine {
         Ok(t)
     }
     pub fn read(&self, file: &Path) -> Photo {
+        self.look_at(file).0
+    }
+    fn look_at(&self, file: &Path) -> (Photo, Tags) {
         let mut photo = Photo { path: file.into(), raw: is_raw(file), writable: is_writable(file), turn: 1, ..Photo::default() };
-        match self.read_tags(file) {
-            Ok(t) => {
-                photo.turn = t.get("IFD0:Orientation").and_then(|v| text(v).parse().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(1);
-                photo.values = to_values(&t);
-            }
-            Err(e) => photo.error = Some(e),
-        }
-        photo
+        let tags = self.read_tags(file).unwrap_or_else(|e| {
+            photo.error = Some(e);
+            Tags::default()
+        });
+        photo.turn = tags.get("IFD0:Orientation").and_then(|v| text(v).parse().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(1);
+        photo.values = to_values(&tags);
+        (photo, tags)
     }
 
     /// Every photo in these files and folders, folders within folders included
@@ -478,7 +489,7 @@ impl Engine {
     pub fn restore(&self, pairs: &[(PathBuf, PathBuf)], mode: Mode) -> Result<Vec<Outcome>, String> {
         self.done.store(0, SeqCst);
         let jobs = parallel(pairs, |_, (file, from)| {
-            let (target, source) = (self.read(file), self.read(from));
+            let (target, (source, tags)) = (self.read(file), self.look_at(from));
             if let Some(e) = source.error {
                 let name = from.file_name().unwrap_or_default().to_string_lossy();
                 return Job { path: file.clone(), failed: Some(format!("Could not read {name}: {e}")), ..Job::default() };
@@ -488,8 +499,8 @@ impl Engine {
             if edits.contains_key("tz") && !edits.contains_key("date") && target.values.get("date") != source.values.get("date") {
                 edits.remove("tz");
             }
-            let extras = mode == Mode::Replace || !target.values.contains_key("exposureTime");
-            Job { path: file.clone(), edits, extras_from: extras.then(|| from.clone()), failed: None }
+            let extras = if mode == Mode::Replace || !target.values.contains_key("exposureTime") { extras(&tags) } else { Vec::new() };
+            Job { path: file.clone(), edits, extras, failed: None }
         });
         self.apply(&jobs)
     }
@@ -539,7 +550,7 @@ impl Engine {
             let raw = self.read_tags(&file)?;
             let now = to_values(&raw);
             let tags = to_tags(&job.edits, &now, &raw)?;
-            if tags.is_empty() && job.extras_from.is_none() {
+            if tags.is_empty() && job.extras.is_empty() {
                 return Ok((self.read(&job.path), None));
             }
             let before = fs::metadata(&file).map_err(|e| why(&e))?;
@@ -551,15 +562,14 @@ impl Engine {
 
             let mut args: Vec<Vec<u8>> = ["-sep", SEP, "-api", "struct=2"].map(|a| a.as_bytes().to_vec()).into();
             let mut texts = Vec::new();
-            for (n, (k, v)) in tags.iter().enumerate() {
+            for (n, (k, v)) in tags.iter().chain(&job.extras).enumerate() {
                 if v.contains(['\r', '\n']) {
-                    // A file is the one way to pass line breaks that every version of ExifTool leaves alone
+                    // A file is the one way to pass line breaks that every version of ExifTool leaves alone. The name is
+                    // relative to its folder, because a % in a full path would be taken for a placeholder.
                     let text = backup.with_extension(format!("{n}.txt"));
                     fs::write(&text, v).map_err(|e| why(&e))?;
-                    let mut arg = format!("-{k}<=").into_bytes();
-                    for b in path_arg(&text) {
-                        arg.extend(if b == b'%' { vec![b, b] } else { vec![b] });
-                    }
+                    let (dir, name) = (backup.parent().and_then(Path::file_name).unwrap_or_default(), text.file_name().unwrap_or_default());
+                    let arg = format!("-{k}<=undo/{}/{}", dir.to_string_lossy(), name.to_string_lossy()).into_bytes();
                     args.push(arg);
                     texts.push(text);
                 } else {
@@ -567,10 +577,6 @@ impl Engine {
                 }
             }
             args.extend(["-n", "-overwrite_original"].map(|a| a.as_bytes().to_vec()));
-            if let Some(from) = &job.extras_from {
-                args.extend([b"-tagsFromFile".to_vec(), path_arg(from)]);
-                args.extend(RAW_EXTRAS.iter().map(|x| format!("-EXIF:{x}<EXIF:{x}").into_bytes()));
-            }
             args.push(path_arg(&file));
             let answer = self.tool.run(&args);
             for text in texts {

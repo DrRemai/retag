@@ -26,6 +26,7 @@ impl Answer {
 
 /// Names on Linux are bytes and need not be valid text, so arguments are bytes too
 pub fn path_arg(p: &Path) -> Vec<u8> {
+    let p = &std::path::absolute(p).unwrap_or_else(|_| p.into());
     #[cfg(unix)]
     return std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec();
     #[cfg(not(unix))]
@@ -67,8 +68,9 @@ fn collect(from: &Receiver<Vec<u8>>, marker: &str, deadline: Instant) -> Option<
 }
 
 impl Process {
-    fn start(program: &Path) -> std::io::Result<Self> {
+    fn start(program: &Path, home: &Path) -> std::io::Result<Self> {
         let mut child = Command::new(program)
+            .current_dir(home)
             .args(["-stay_open", "True", "-@", "-"])
             // Perl complains about languages that are not installed, and those complaints would look like problems with a photo
             .env("LC_ALL", "C")
@@ -131,15 +133,17 @@ impl Drop for Process {
 
 pub struct ExifTool {
     program: PathBuf,
+    home: PathBuf,
     first: Vec<Vec<u8>>,
     max: usize,
     state: Mutex<(Vec<Process>, usize)>, // waiting for work, running in total
     freed: Condvar,
 }
 impl ExifTool {
+    /// Runs in the folder `home`, which has to exist.
     /// The MWG rules decide which of several places a value comes from, and write to all of them.
     /// ExifTool cannot switch them off again, so tools with and without them are kept apart.
-    pub fn new(program: PathBuf, max: usize, mwg: bool) -> Self {
+    pub fn new(program: PathBuf, home: PathBuf, max: usize, mwg: bool) -> Self {
         let mut first: Vec<Vec<u8>> = vec![b"-ignoreMinorErrors".to_vec()];
         if mwg {
             first.extend([b"-use".to_vec(), b"MWG".to_vec()]);
@@ -147,7 +151,7 @@ impl ExifTool {
         if cfg!(windows) {
             first.extend([b"-charset".to_vec(), b"filename=utf8".to_vec()]);
         }
-        Self { program, first, max, state: Mutex::default(), freed: Condvar::new() }
+        Self { program, home, first, max, state: Mutex::default(), freed: Condvar::new() }
     }
 
     /// Waits until a process is free, or makes room for a new one
@@ -176,7 +180,7 @@ impl ExifTool {
     }
 
     pub fn run<A: AsRef<[u8]>>(&self, args: &[A]) -> Result<Answer, String> {
-        let mut process = match self.borrow().map_or_else(|| Process::start(&self.program), Ok) {
+        let mut process = match self.borrow().map_or_else(|| Process::start(&self.program, &self.home), Ok) {
             Ok(p) => p,
             Err(e) => {
                 self.give_back(None);
