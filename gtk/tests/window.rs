@@ -306,7 +306,9 @@ async fn story(d: Drive) {
 
     // Narrower than the parts need side by side
     let full = app.window.default_size();
-    for (width, height) in [(1000, 600), (640, 700)] {
+    // On a Mac, only a person can make an open window smaller
+    let sizes: &[(i32, i32)] = if cfg!(target_os = "macos") { &[] } else { &[(1000, 600), (640, 700)] };
+    for &(width, height) in sizes {
         d.resize(width, height);
         d.until(&format!("the window to shrink to {width}, not {}", app.window.width()), || app.window.width() <= width && app.window.width() > width - 40).await;
         glib::timeout_future(Duration::from_millis(100)).await;
