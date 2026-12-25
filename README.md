@@ -56,7 +56,7 @@ cd gtk
 cargo run --release
 ```
 
-**Mac:** there is no ready-made app, but it runs from source. With [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
+**Mac:** there is no ready-made app, and only automatic tests have run there so far. To try it from source, with [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
 
 ```
 brew install gtk4 libshumate libsoup exiftool webp-pixbuf-loader adwaita-icon-theme
