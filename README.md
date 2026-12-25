@@ -39,7 +39,7 @@ You need [Node.js](https://nodejs.org) 22.15 or newer. Mac and Linux also need P
 
 The first start downloads what the app needs.
 
-A new version for Linux, made with GTK4, is being tried out. It needs no Node.js and follows your theme. See [gtk/README.md](gtk/README.md).
+A new version for Linux, made with GTK4, is being tried out. It needs no Node.js, looks the same, and lets you change every colour. See [gtk/README.md](gtk/README.md).
 
 ## Privacy
 

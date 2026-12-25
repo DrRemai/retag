@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='Puts metadata back on exported photos'
 arch=(x86_64 aarch64)
 url='https://github.com/DrRemai/retag'
-license=(custom)
+license=(GPL-3.0-or-later Apache-2.0 OFL-1.1)
 depends=(adwaita-icon-theme fontconfig gdk-pixbuf2 glib2 glibc gtk4 libgcc libshumate libsoup3 pango perl-image-exiftool)
 makedepends=(cargo)
 optdepends=('libheif: previews of HEIC and AVIF photos')
@@ -21,6 +21,7 @@ package() {
   local id=io.github.drremai.Retag
   install -Dm755 "$srcdir/target/release/retag" "$pkgdir/usr/bin/retag"
   install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 data/icons/LICENSE "$pkgdir/usr/share/licenses/retag/material-symbols-Apache-2.0.txt"
   install -Dm644 data/fonts/LICENSE "$pkgdir/usr/share/licenses/retag/roboto-flex-OFL.txt"
   install -Dm644 ../brand/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
 }

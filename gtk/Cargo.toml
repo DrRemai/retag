@@ -4,6 +4,7 @@ version = "2.0.0-alpha.1"
 edition = "2024"
 rust-version = "1.92"
 description = "Puts metadata back on exported photos"
+license = "GPL-3.0-or-later"
 publish = false
 # Keeps cargo out of arch/pkg, which makepkg locks while it builds
 include = ["/build.rs", "/data", "/src", "/tests"]
