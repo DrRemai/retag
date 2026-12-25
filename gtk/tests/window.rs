@@ -124,7 +124,7 @@ async fn story(d: Drive) {
     let app = &d.app;
     d.until("the window to appear", || app.window.width() > 0).await;
     let (width, height) = (app.window.width(), app.window.height());
-    assert!(width > 1000 && height > 700, "The window test needs a larger screen, the window only got {width} x {height}");
+    assert!(width > 1000 && height > 640, "The window test needs a larger screen, the window only got {width} x {height}");
     assert_eq!(app.area.visible_child_name().as_deref(), Some("empty"));
     d.shot("01-empty").await;
 

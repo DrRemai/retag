@@ -7,7 +7,7 @@ try="$target/windows/A folder, másik név"
 rm -rf "$try"
 cp -r "$target/windows/Retag" "$try"
 
-cargo test --locked --no-run --message-format short 2>&1 | tee "$target/windows/tests.txt"
+cargo test --color never --locked --no-run 2>&1 | tee "$target/windows/tests.txt"
 sed -n 's/^ *Executable tests.*(\(.*\))$/\1/p' "$target/windows/tests.txt" | while read -r test; do cp "$(cygpath -u "$test")" "$try"; done
 export RETAG_PICTURES=${RETAG_PICTURES:-$(cygpath -m "$PWD/../test")}
 unset RETAG_EXIFTOOL

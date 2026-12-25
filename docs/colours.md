@@ -1,44 +1,13 @@
-# Retag for Linux
+# Colours, shapes and fonts
 
-The GTK4 version of Retag, written in Rust. It does the same as [the current app](../README.md), looks the same, and lets you change every colour. It is new and still being tried out.
+Create a file named `style.css` in this folder:
 
-## Install
-
-**Arch:** clone the repository, then build and install the package.
-
-```
-cd retag/gtk/arch
-makepkg -si
-```
-
-To remove it again: `sudo pacman -R retag`
-
-**Ubuntu 24.04 and other distributions:** you need GTK 4.14, libshumate, libsoup 3, ExifTool and Rust 1.92 or newer. On Ubuntu:
-
-```
-sudo apt install libgtk-4-dev libshumate-dev libsoup-3.0-dev libimage-exiftool-perl
-cd retag/gtk
-cargo run --release
-```
-
-## Keys
-
-| Key | |
+| | |
 | --- | --- |
-| Ctrl+O, Ctrl+Shift+O | Add photos, add a folder |
-| Space or Enter | Show a photo large, and go back |
-| Left, Right | Previous and next photo in the large view |
-| Ctrl+A, Ctrl+Shift+A | Select all, select none |
-| Delete | Take photos off the list. The files stay. |
-| Ctrl+S | Write |
-| Escape in a field | Undo the change |
-| Ctrl+Delete in a field | Remove the value from the photos |
+| Linux | `~/.config/retag` |
+| Windows | `%LOCALAPPDATA%\retag` |
 
-## Make it yours
-
-The button at the top right switches between light, dark and the same as the system.
-
-For your own colours, create `~/.config/retag/style.css`. Retag picks up changes as soon as you save the file. This recolours the whole app:
+Retag picks up changes as soon as you save the file. This recolours the whole app:
 
 ```css
 @define-color retag_primary #c6a0f6;
@@ -55,7 +24,7 @@ For your own colours, create `~/.config/retag/style.css`. Retag picks up changes
 @define-color retag_outline_variant #494d64;
 ```
 
-To follow your GTK theme instead:
+On Linux, this follows your GTK theme instead:
 
 ```css
 @define-color retag_primary @theme_selected_bg_color;
@@ -105,18 +74,4 @@ Shapes and fonts work the same way. Start each rule with `.retag`, so that it le
 | `.dialog` | A dialog. The large view is `.viewer`. |
 | `.snackbar` | The message at the bottom left |
 
-`GTK_DEBUG=interactive retag` opens GTK's inspector, where you can try rules out live. Rules in `~/.config/gtk-4.0/gtk.css` do not change Retag, but the colour names above work there too.
-
-## Where things are
-
-Presets, settings and undo copies are in `~/.local/share/retag`. To use another folder, set `RETAG_DATA`.
-
-ExifTool is found by itself. If yours is in an unusual place, set `RETAG_EXIFTOOL` to its path.
-
-## Development
-
-```
-cargo test
-```
-
-The window test needs a display. Without one, use `xvfb-run -a -s "-screen 0 1400x900x24" cargo test`. `RETAG_SHOTS=<folder>` saves a picture of each step, `RETAG_ONLINE=1` includes the map, and `RETAG_SAMPLES=<folder>` includes your own RAW files.
+On Linux, `GTK_DEBUG=interactive retag` opens GTK's inspector, where you can try rules out live. Rules in `~/.config/gtk-4.0/gtk.css` do not change Retag, but the colour names above work there too.

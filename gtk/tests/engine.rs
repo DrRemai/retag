@@ -245,6 +245,9 @@ fn links_and_odd_names() {
     let u = room.engine.undo().unwrap();
     assert_eq!((u.photos[0].path.clone(), fs::read(&real).unwrap()), (link, original.clone()));
     for name in [&b"caf\xe9.jpg"[..], b"two\nlines.jpg", b" space .jpg", b"#hash\\t.jpg", b"-dash.jpg", b"%d *?.jpg"] {
+        if cfg!(target_os = "macos") && str::from_utf8(name).is_err() {
+            continue; // a Mac does not allow such names
+        }
         let p = room.dir.join("odd").join(std::ffi::OsStr::from_bytes(name));
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, &original).unwrap();
