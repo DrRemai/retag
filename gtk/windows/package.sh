@@ -60,11 +60,23 @@ mapfile -t packages < <(cd "$out" && find . -name '*.dll' -not -path './exiftool
   echo
   LC_ALL=C pacman -Qi "${packages[@]}" | awk -F ' : ' '/^Name /{n=$2} /^Version /{v=$2} /^Licenses /{print n, v, "(" $2 ")"}'
   echo
+  echo 'Libraries without a folder of their own here: see GPL-2.0.txt, LGPL-2.1.txt, LGPL-3.0.txt and p11-kit.txt. The GPL 3.0 is in Retag.txt.'
+  echo 'The licence of x264 and x265 is GPL-2.0-or-later.'
+  echo
   echo "ExifTool $exiftool by Phil Harvey: https://exiftool.org. Its licences are in the folder exiftool/exiftool_files."
 } > "$out/licenses/Libraries.txt"
+# These come without a text of their own, so theirs are in windows/licenses
+without='gmp gnutls gst-plugins-bad-libs gst-plugins-base gstreamer libidn2 libx264 nettle p11-kit x265'
+cp windows/licenses/* "$out/licenses"
 for p in "${packages[@]}"; do
-  folder=$MINGW_PREFIX/share/licenses/${p#"$MINGW_PACKAGE_PREFIX"-}
-  [[ ! -d $folder ]] || cp -r "$folder" "$out/licenses"
+  name=${p#"$MINGW_PACKAGE_PREFIX"-}
+  mapfile -t folders < <(pacman -Qlq "$p" | sed -n "s|^\($MINGW_PREFIX/share/licenses/[^/]*\)/..*|\1|p" | sort -u)
+  if ((${#folders[@]})); then
+    cp -r "${folders[@]}" "$out/licenses"
+  elif [[ " $without " != *" $name "* ]]; then
+    echo "$name has no licence text: add it to windows/licenses"
+    exit 1
+  fi
 done
 crates=$(cygpath -u "${CARGO_HOME:-$USERPROFILE/.cargo}")/registry/src
 echo 'Rust crates that are part of Retag, with their licence and source code' > "$out/licenses/Crates.txt"
