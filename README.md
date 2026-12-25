@@ -32,14 +32,18 @@ Restoring is tested with real RAW files from a Sony A7 III, Canon EOS R6 and 80D
 
 ## Install
 
-**Windows:** Retag is a folder that runs without being installed. There is no download yet, so for now you build it yourself. Install [MSYS2](https://www.msys2.org), open its UCRT64 window, go to the `gtk` folder of this repository and run:
+**Windows:** download the zip from [Releases](https://github.com/DrRemai/retag/releases), unpack all of it anywhere you like, and start `retag.exe` in the `Retag` folder. Nothing gets installed, and everything it needs is inside, ExifTool included. To remove Retag, delete the folder, and `%LOCALAPPDATA%\retag` with your presets and undo copies.
+
+Retag is not signed yet, so Windows warns you the first time: choose *More info*, then *Run anyway*. With Smart App Control switched on, Windows blocks it without that choice.
+
+On screens set to 125 or 150 %, Retag looks smaller than other programs, because GTK only knows whole steps there.
+
+To build the folder yourself, install [MSYS2](https://www.msys2.org), open its UCRT64 window, go to the `gtk` folder of this repository and run the two lines below. They make `target/windows/Retag`.
 
 ```
 windows/setup.sh
 windows/package.sh
 ```
-
-This makes `target/windows/Retag`. Put that folder anywhere you like and start `retag.exe` in it. Everything it needs is inside, ExifTool included. On screens set to 125 or 150 %, Retag looks smaller than other programs, because GTK only knows whole steps there.
 
 **Arch:** build and install the package in the `gtk/arch` folder. To remove it again: `sudo pacman -R retag`
 
@@ -115,4 +119,4 @@ Copyright © 2026 DrRemai
 
 Retag is free software. You may use, change and share it under the terms of the [GNU General Public License](LICENSE), version 3 or any later version. If you pass on a changed version, its source must stay open under the same licence. It comes without any warranty.
 
-The parts it is built with keep their own licences, including the icons (Apache 2.0) and the font (SIL Open Font License). The Windows folder has the texts of all of them in `licenses`.
+The parts it is built with keep their own licences, including the icons (Apache 2.0) and the font (SIL Open Font License). The Windows folder lists them all in `licenses`, with their texts.
