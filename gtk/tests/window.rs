@@ -1,4 +1,4 @@
-//! Drives the real window from start to finish. Needs a display, for example: xvfb-run cargo test --test window
+//! Drives the real window from start to finish. Needs a display, for example: xvfb-run -a -s "-screen 0 1400x900x24" cargo test --test window
 //! RETAG_SHOTS=<folder> saves a picture of each step. RETAG_ONLINE=1 also tries the map.
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -101,6 +101,9 @@ fn fixtures(root: &Path) {
 
 async fn story(d: Drive) {
     let app = &d.app;
+    d.until("the window to appear", || app.window.width() > 0).await;
+    let (width, height) = (app.window.width(), app.window.height());
+    assert!(width > 1000 && height > 700, "The window test needs a larger screen, the window only got {width} x {height}");
     assert_eq!(app.area.visible_child_name().as_deref(), Some("empty"));
     d.shot("01-empty").await;
 
@@ -284,7 +287,7 @@ async fn story(d: Drive) {
     let full = app.window.default_size();
     for (width, height) in [(1000, 600), (640, 700)] {
         app.window.set_default_size(width, height);
-        d.until("the window to shrink", || app.window.width() <= width && app.window.width() > width - 40).await;
+        d.until(&format!("the window to shrink to {width}, not {}", app.window.width()), || app.window.width() <= width && app.window.width() > width - 40).await;
         glib::timeout_future(Duration::from_millis(100)).await;
         let b = app.write.compute_bounds(&app.window).unwrap();
         assert!(b.x() > 0.0 && b.x() + b.width() <= app.window.width() as f32 && b.y() + b.height() <= app.window.height() as f32, "the button to write is in sight at {width} x {height}: {b:?}");

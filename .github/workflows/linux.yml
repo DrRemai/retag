@@ -28,7 +28,7 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git rust gtk4 libshumate perl-image-exiftool adwaita-icon-theme ttf-dejavu xorg-server-xvfb && dbus-uuidgen > /etc/machine-id
       - uses: actions/checkout@v7
-      - run: dbus-run-session -- xvfb-run -a cargo test --locked --no-fail-fast
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" cargo test --locked --no-fail-fast
         working-directory: gtk
 
   arch-package:
@@ -60,5 +60,5 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libshumate-dev libsoup-3.0-dev libimage-exiftool-perl adwaita-icon-theme xvfb xauth dbus
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: dbus-run-session -- xvfb-run -a cargo test --locked --no-fail-fast
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" cargo test --locked --no-fail-fast
         working-directory: gtk

@@ -119,4 +119,4 @@ ExifTool is found by itself. If yours is in an unusual place, set `RETAG_EXIFTOO
 cargo test
 ```
 
-The window test needs a display. Without one, use `xvfb-run -a cargo test`. `RETAG_SHOTS=<folder>` saves a picture of each step, `RETAG_ONLINE=1` includes the map, and `RETAG_SAMPLES=<folder>` includes your own RAW files.
+The window test needs a display. Without one, use `xvfb-run -a -s "-screen 0 1400x900x24" cargo test`. `RETAG_SHOTS=<folder>` saves a picture of each step, `RETAG_ONLINE=1` includes the map, and `RETAG_SAMPLES=<folder>` includes your own RAW files.
