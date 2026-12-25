@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, gtk4]
   pull_request:
   workflow_dispatch:
 
@@ -13,28 +13,90 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # There is no graphics card, so GTK draws by itself
+  GSK_RENDERER: cairo
+  LANG: C.UTF-8
+
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  arch:
+    name: Arch
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust gtk4 libshumate perl-image-exiftool adwaita-icon-theme ttf-dejavu xorg-server-xvfb && dbus-uuidgen > /etc/machine-id
+      - uses: actions/checkout@v7
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" cargo test --locked --no-fail-fast
+        working-directory: gtk
+
+  arch-package:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust gtk4 libshumate perl-image-exiftool adwaita-icon-theme
+      - uses: actions/checkout@v7
+      - name: Build
+        # makepkg refuses to run as root
+        run: useradd -m build && chown -R build . && su build -c makepkg
+        working-directory: gtk/arch
+      - name: Install
+        run: pacman -U --noconfirm *.pkg.tar.zst && pacman -Qkk retag && desktop-file-validate /usr/share/applications/io.github.drremai.Retag.desktop
+        working-directory: gtk/arch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retag-arch
+          path: gtk/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
+  ubuntu:
+    name: Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libshumate-dev libsoup-3.0-dev libimage-exiftool-perl adwaita-icon-theme xvfb xauth dbus
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" cargo test --locked --no-fail-fast
+        working-directory: gtk
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: gtk
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: msys2/setup-msys2@v2
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - name: Interface test
-        if: runner.os != 'Linux'
-        run: npm run test:ui
-      - name: Interface test (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # Ubuntu blocks the sandbox Electron uses unless this is off
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a npm run test:ui
+          msystem: UCRT64
+          update: true
+      - run: windows/setup.sh
+      - name: Package
+        run: windows/package.sh
+      - name: A screen large enough for the window
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Test the package
+        run: windows/test.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retag-windows
+          path: gtk/target/windows/*.zip
+          if-no-files-found: error
+
+  mac:
+    name: Mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install gtk4 libshumate libsoup exiftool webp-pixbuf-loader adwaita-icon-theme
+      - run: cargo test --locked --no-fail-fast
+        working-directory: gtk
