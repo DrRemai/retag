@@ -98,5 +98,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: brew install gtk4 libshumate libsoup exiftool webp-pixbuf-loader adwaita-icon-theme
-      - run: cargo test --locked --no-fail-fast
+      # Temporary, to look at the window on a Mac
+      - run: mkdir -p /tmp/shots && cargo test --locked --no-fail-fast
         working-directory: gtk
+        env:
+          RETAG_SHOTS: /tmp/shots
+          RETAG_ONLINE: 1
+          RETAG_PICTURES: ../test
+      - if: always()
+        run: |
+          cargo build --release --locked
+          open -g -a Finder; (./target/release/retag "$PWD/../test/base.jpeg" & P=$!; sleep 8; screencapture -x /tmp/shots/screen.png; kill $P)
+          find ~ -name retag -not -path '*/work/*' -maxdepth 5 2>/dev/null; find ~/Library ~/.local ~/.config ~/.cache -path '*retag*' -maxdepth 6 2>/dev/null
+        working-directory: gtk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-pictures
+          path: /tmp/shots
