@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/drremai/Retag/icons/scalable/actions">
+    <file alias="retag-add-symbolic.svg">icons/retag-add-symbolic.svg</file>
+    <file alias="retag-add-photo-alternate-symbolic.svg">icons/retag-add-photo-alternate-symbolic.svg</file>
+    <file alias="retag-arrow-drop-down-symbolic.svg">icons/retag-arrow-drop-down-symbolic.svg</file>
+    <file alias="retag-bookmark-add-symbolic.svg">icons/retag-bookmark-add-symbolic.svg</file>
+    <file alias="retag-calendar-month-symbolic.svg">icons/retag-calendar-month-symbolic.svg</file>
+    <file alias="retag-camera-symbolic.svg">icons/retag-camera-symbolic.svg</file>
+    <file alias="retag-check-symbolic.svg">icons/retag-check-symbolic.svg</file>
+    <file alias="retag-check-circle-symbolic.svg">icons/retag-check-circle-symbolic.svg</file>
+    <file alias="retag-chevron-left-symbolic.svg">icons/retag-chevron-left-symbolic.svg</file>
+    <file alias="retag-chevron-right-symbolic.svg">icons/retag-chevron-right-symbolic.svg</file>
+    <file alias="retag-close-symbolic.svg">icons/retag-close-symbolic.svg</file>
+    <file alias="retag-content-copy-symbolic.svg">icons/retag-content-copy-symbolic.svg</file>
+    <file alias="retag-copyright-symbolic.svg">icons/retag-copyright-symbolic.svg</file>
+    <file alias="retag-create-new-folder-symbolic.svg">icons/retag-create-new-folder-symbolic.svg</file>
+    <file alias="retag-dark-mode-symbolic.svg">icons/retag-dark-mode-symbolic.svg</file>
+    <file alias="retag-delete-symbolic.svg">icons/retag-delete-symbolic.svg</file>
+    <file alias="retag-deselect-symbolic.svg">icons/retag-deselect-symbolic.svg</file>
+    <file alias="retag-edit-symbolic.svg">icons/retag-edit-symbolic.svg</file>
+    <file alias="retag-error-symbolic.svg">icons/retag-error-symbolic.svg</file>
+    <file alias="retag-filter-list-symbolic.svg">icons/retag-filter-list-symbolic.svg</file>
+    <file alias="retag-folder-open-symbolic.svg">icons/retag-folder-open-symbolic.svg</file>
+    <file alias="retag-keyboard-arrow-down-symbolic.svg">icons/retag-keyboard-arrow-down-symbolic.svg</file>
+    <file alias="retag-light-mode-symbolic.svg">icons/retag-light-mode-symbolic.svg</file>
+    <file alias="retag-location-on-symbolic.svg">icons/retag-location-on-symbolic.svg</file>
+    <file alias="retag-map-symbolic.svg">icons/retag-map-symbolic.svg</file>
+    <file alias="retag-notes-symbolic.svg">icons/retag-notes-symbolic.svg</file>
+    <file alias="retag-photo-camera-symbolic.svg">icons/retag-photo-camera-symbolic.svg</file>
+    <file alias="retag-photo-size-select-large-symbolic.svg">icons/retag-photo-size-select-large-symbolic.svg</file>
+    <file alias="retag-playlist-remove-symbolic.svg">icons/retag-playlist-remove-symbolic.svg</file>
+    <file alias="retag-routine-symbolic.svg">icons/retag-routine-symbolic.svg</file>
+    <file alias="retag-search-symbolic.svg">icons/retag-search-symbolic.svg</file>
+    <file alias="retag-select-all-symbolic.svg">icons/retag-select-all-symbolic.svg</file>
+    <file alias="retag-settings-backup-restore-symbolic.svg">icons/retag-settings-backup-restore-symbolic.svg</file>
+    <file alias="retag-shutter-speed-symbolic.svg">icons/retag-shutter-speed-symbolic.svg</file>
+    <file alias="retag-sort-symbolic.svg">icons/retag-sort-symbolic.svg</file>
+    <file alias="retag-undo-symbolic.svg">icons/retag-undo-symbolic.svg</file>
+    <file alias="retag-zoom-in-symbolic.svg">icons/retag-zoom-in-symbolic.svg</file>
+  </gresource>
+  <gresource prefix="/io/github/drremai/Retag/icons/scalable/apps">
+    <file alias="io.github.drremai.Retag.svg">icons/logo.svg</file>
+  </gresource>
+</gresources>

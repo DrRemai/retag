@@ -1,4 +1,5 @@
 //! One photo as large as the window allows.
+use super::widgets::icon_button;
 use super::{App, form, item::Item, on};
 use crate::picture;
 use gtk::prelude::*;
@@ -7,7 +8,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub struct Viewer {
+    /// The dark area around the sheet
     pub root: gtk::Box,
+    stage: gtk::Overlay,
     pub name: gtk::Label,
     pub info: gtk::Label,
     pub count: gtk::Label,
@@ -24,43 +27,57 @@ pub struct Viewer {
 }
 impl Viewer {
     pub fn new() -> Self {
-        let button = |icon: &str, tip: &str| super::icon_button(icon, tip);
         let label = |class: &str| gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes([class]).build();
+        let side = |name: &str, tip: &str, at: gtk::Align| {
+            let b = icon_button(name, tip);
+            b.set_halign(at);
+            b
+        };
         let v = Self {
-            root: gtk::Box::builder().orientation(gtk::Orientation::Vertical).focusable(true).css_classes(["retag-large"]).build(),
-            name: label("heading"),
-            info: label("dim-label"),
-            count: label("dim-label"),
-            picture: gtk::Picture::builder().can_shrink(true).hexpand(true).vexpand(true).margin_start(12).margin_end(12).margin_bottom(12).build(),
-            none: gtk::Label::builder().label("This file holds no picture that can be shown here.").css_classes(["dim-label"]).visible(false).halign(gtk::Align::Center).valign(gtk::Align::Center).build(),
-            back: button("go-previous-symbolic", "Previous photo (left arrow)"),
-            next: button("go-next-symbolic", "Next photo (right arrow)"),
-            close: button("window-close-symbolic", "Back to the photos (Space)"),
-            reveal: button("folder-open-symbolic", "Show the file in its folder"),
+            root: gtk::Box::builder().css_classes(["scrim"]).build(),
+            stage: gtk::Overlay::builder().focusable(true).vexpand(true).overflow(gtk::Overflow::Hidden).css_classes(["stage"]).build(),
+            name: label("name"),
+            info: label("help"),
+            count: label("help"),
+            picture: gtk::Picture::builder().can_shrink(true).hexpand(true).vexpand(true).build(),
+            none: gtk::Label::builder().label("This file holds no picture that can be shown here.").css_classes(["help"]).visible(false).halign(gtk::Align::Center).valign(gtk::Align::Center).build(),
+            back: side("chevron-left", "Previous photo (left arrow)", gtk::Align::Start),
+            next: side("chevron-right", "Next photo (right arrow)", gtk::Align::End),
+            close: icon_button("close", "Close (Space)"),
+            reveal: icon_button("folder-open", "Show the file in its folder"),
             item: RefCell::default(),
             turn: Cell::default(),
             sharp: Cell::default(),
         };
-        let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
         text.append(&v.name);
         text.append(&v.info);
-        let bar = gtk::Box::builder().spacing(8).margin_top(6).margin_bottom(6).margin_start(12).margin_end(6).build();
+        let bar = gtk::Box::builder().spacing(8).css_classes(["bar"]).build();
         bar.append(&text);
         v.count.set_ellipsize(gtk::pango::EllipsizeMode::None);
-        bar.append(&v.count);
-        for b in [&v.back, &v.next, &v.reveal, &v.close] {
-            b.add_css_class("flat");
-            // The keyboard stays with the picture, so the space bar still closes it after using the mouse
-            b.set_focus_on_click(false);
-            bar.append(b);
+        v.count.set_margin_end(8);
+        for w in [v.count.upcast_ref::<gtk::Widget>(), v.reveal.upcast_ref(), v.close.upcast_ref()] {
+            bar.append(w);
         }
-        let stage = gtk::Overlay::builder().child(&v.picture).build();
-        stage.add_overlay(&v.none);
-        v.root.append(&bar);
-        v.root.append(&stage);
+        v.stage.set_child(Some(&v.picture));
+        for w in [v.none.upcast_ref::<gtk::Widget>(), v.back.upcast_ref(), v.next.upcast_ref()] {
+            v.stage.add_overlay(w);
+        }
+        // The keyboard stays with the picture, so the space bar still closes it after using the mouse
+        for b in [&v.back, &v.next, &v.reveal, &v.close] {
+            b.set_focus_on_click(false);
+        }
+        let sheet = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).hexpand(true).accessible_role(gtk::AccessibleRole::Dialog).css_classes(["dialog", "viewer"]).build();
+        sheet.update_property(&[gtk::accessible::Property::Label("Large view"), gtk::accessible::Property::Modal(true)]);
+        sheet.append(&bar);
+        sheet.append(&v.stage);
+        v.root.append(&sheet);
         v
     }
 
+    pub fn is_open(&self) -> bool {
+        self.root.parent().is_some()
+    }
     pub fn connect(app: &Rc<App>) {
         let v = &app.viewer;
         v.close.connect_clicked(on!(app, |_| app.close_viewer()));
@@ -70,6 +87,17 @@ impl Viewer {
             let file = gio::File::for_path(&item.photo().path);
             gtk::FileLauncher::new(Some(&file)).open_containing_folder(Some(&app.window), gio::Cancellable::NONE, |_| {});
         }));
+        // A click on the picture or beside the sheet closes it
+        for w in [v.root.upcast_ref::<gtk::Widget>(), v.stage.upcast_ref()] {
+            let click = gtk::GestureClick::new();
+            click.connect_released(on!(app, |g, _, x, y| {
+                let hit = g.widget().and_then(|w| w.pick(x, y, gtk::PickFlags::DEFAULT));
+                if hit.is_some_and(|h| h == app.viewer.root || h == app.viewer.stage || h == app.viewer.picture || h == app.viewer.none) {
+                    app.close_viewer();
+                }
+            }));
+            w.add_controller(click);
+        }
         let keys = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
         keys.connect_key_pressed(on!(app, |_, key, _, _| {
             let on_button = gtk::prelude::GtkWindowExt::focus(&app.window).is_some_and(|w| w.is::<gtk::Button>());
@@ -93,14 +121,18 @@ impl Default for Viewer {
 
 impl App {
     pub fn open_viewer(self: &Rc<Self>, item: &Item) {
-        self.pages.set_visible_child_name("viewer");
+        if self.viewer.is_open() {
+            return;
+        }
+        self.lay_over(&self.viewer.root);
         self.view(item);
-        // A double click still moves the keyboard to the photo it hit, so this has to come after it
-        self.viewer.root.grab_focus();
-        glib::idle_add_local_once(glib::clone!(#[strong(rename_to = root)] self.viewer.root, move || { root.grab_focus(); }));
+        self.viewer.stage.grab_focus();
     }
     pub fn close_viewer(&self) {
-        self.pages.set_visible_child_name("main");
+        if !self.viewer.is_open() {
+            return;
+        }
+        self.lift(&self.viewer.root);
         self.viewer.turn.set(self.viewer.turn.get() + 1);
         self.viewer.picture.set_paintable(gdk::Paintable::NONE);
         if let Some(at) = self.viewer.item.take().and_then(|i| self.position(&i)) {

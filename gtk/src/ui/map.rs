@@ -1,6 +1,7 @@
 //! Picking the place on a map from OpenStreetMap.
-use super::dialogs::{Dialog, list};
-use super::{App, Say, on};
+use super::dialogs::{Dialog, help, list};
+use super::widgets::{as_high, button, icon, icon_button};
+use super::{App, Say};
 use crate::fields::{format_gps, parse_gps};
 use crate::places::Place;
 use gtk::prelude::*;
@@ -11,9 +12,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 pub struct MapDialog {
-    pub dialog: Dialog,
+    pub dialog: Rc<Dialog>,
     app: Rc<App>,
-    pub search: gtk::SearchEntry,
+    pub search: gtk::Entry,
     results: gtk::ScrolledWindow,
     pub found: gtk::ListBox,
     pub status: gtk::Label,
@@ -26,30 +27,51 @@ pub struct MapDialog {
 impl MapDialog {
     pub fn open(app: &Rc<App>) -> Option<Rc<Self>> {
         let source = shumate::MapSourceRegistry::with_defaults().by_id(shumate::MAP_SOURCE_OSM_MAPNIK)?;
-        let simple = shumate::SimpleMap::builder().map_source(&source).vexpand(true).build();
+        let height = (f64::from(app.window.height()) * 0.46).min(430.0) as i32;
+        let simple = shumate::SimpleMap::builder().map_source(&source).show_zoom_buttons(false).height_request(120).hexpand(true).build();
+        for extra in [simple.compass().map(|w| w.upcast::<gtk::Widget>()), simple.scale().map(|w| w.upcast()), simple.license().map(|w| w.upcast())].into_iter().flatten() {
+            extra.set_visible(false);
+        }
         let (map, view) = (simple.map()?, simple.viewport()?);
         let pins = shumate::MarkerLayer::new(&view);
         simple.add_overlay_layer(&pins);
-        // Markers are centred on their spot, so the room below lets the tip of the pin point at it
-        let icon = gtk::Image::builder().icon_name("mark-location-symbolic").css_classes(["retag-pin"]).margin_bottom(36).build();
-        let pin = shumate::Marker::builder().child(&icon).visible(false).build();
+        let pin = shumate::Marker::builder().child(&gtk::Box::builder().css_classes(["pin"]).build()).visible(false).can_target(false).build();
         pins.add_marker(&pin);
 
-        let dialog = Dialog::new(app, "Where were these taken?", Some("Use this spot"), (820, 640));
-        let search = gtk::SearchEntry::builder().placeholder_text("Search for a place, then press Enter").build();
-        let (found, results) = list();
-        found.set_selection_mode(gtk::SelectionMode::Browse);
-        results.set_vexpand(false);
-        results.set_propagate_natural_height(true);
-        results.set_max_content_height(190);
+        let dialog = Dialog::new(app, "Where were these taken?", Some("Use this spot"), 840);
+        let search = gtk::Entry::builder().placeholder_text("Search for a place").hexpand(true).valign(gtk::Align::Center).build();
+        search.update_property(&[gtk::accessible::Property::Label("Search for a place")]);
+        let clear = icon_button("close", "Clear");
+        clear.set_visible(false);
+        let find = button("tonal", None, "Search");
+        let line = gtk::Box::builder().spacing(12).css_classes(["search"]).build();
+        for w in [icon("search").upcast_ref::<gtk::Widget>(), search.upcast_ref(), clear.upcast_ref(), find.upcast_ref()] {
+            line.append(w);
+        }
+        search.connect_changed(glib::clone!(#[weak] clear, move |e| clear.set_visible(!e.text().is_empty())));
+        clear.connect_clicked(glib::clone!(#[weak] search, move |_| { search.set_text(""); search.grab_focus(); }));
+        find.connect_clicked(glib::clone!(#[weak] search, move |_| search.emit_activate()));
+        let (found, results) = list(app, 0.22);
+        results.add_css_class("results");
         results.set_visible(false);
-        let status = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["dim-label"]).build();
+        let status = help("");
         let names = gtk::CheckButton::builder().label("Fill in city, region and country too").active(true).build();
-        dialog.body.append(&search);
-        dialog.body.append(&results);
-        dialog.body.append(&gtk::Frame::builder().child(&simple).build());
-        dialog.body.append(&status);
-        dialog.body.append(&names);
+
+        let zoom = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).css_classes(["map-zoom"]).build();
+        for (sign, text, by) in [("+", "Zoom in", 1.0), ("−", "Zoom out", -1.0)] {
+            let b = gtk::Button::builder().label(sign).tooltip_text(text).build();
+            b.update_property(&[gtk::accessible::Property::Label(text)]);
+            b.connect_clicked(glib::clone!(#[weak] view, move |_| view.set_zoom_level((view.zoom_level() + by).round().clamp(1.0, 19.0))));
+            zoom.append(&b);
+        }
+        let around = gtk::Overlay::builder().child(&simple).overflow(gtk::Overflow::Hidden).css_classes(["map"]).build();
+        around.add_overlay(&zoom);
+        around.add_overlay(&gtk::Label::builder().label("© OpenStreetMap contributors").halign(gtk::Align::End).valign(gtk::Align::End).css_classes(["map-license"]).build());
+        dialog.add(&line);
+        dialog.add(&results);
+        dialog.add(&as_high(&around, height));
+        dialog.add(&status);
+        dialog.actions.prepend(&names);
 
         let me = Rc::new(Self { dialog, app: app.clone(), search, results, found, status, names, map, view, pin, spot: Cell::default() });
         let start = parse_gps(app.edits.borrow().get("gps").unwrap_or(&app.shared("gps").value));
@@ -65,17 +87,17 @@ impl MapDialog {
         let click = gtk::GestureClick::new();
         let from = Rc::new(Cell::new((0.0, 0.0)));
         click.connect_pressed(glib::clone!(#[strong] from, move |_, _, x, y| from.set((x, y))));
-        click.connect_released(on!(me, |_, _, x, y| {
+        click.connect_released(glib::clone!(#[weak] me, move |_, _, x, y| {
             // Dragging the map around is not choosing a spot
             if (x - from.get().0).hypot(y - from.get().1) < 6.0 {
                 me.set_spot(Some(me.view.widget_coords_to_location(&me.map, x, y)));
             }
         }));
         me.map.add_controller(click);
-        me.search.connect_activate(on!(me, |_| { glib::spawn_future_local(on!(me => me, async move { me.look_up().await })); }));
-        me.dialog.ok.connect_clicked(on!(me, |_| { glib::spawn_future_local(on!(me => me, async move { me.use_spot().await })); }));
-        me.dialog.window.present();
-        me.search.grab_focus();
+        me.search.connect_activate(glib::clone!(#[weak] me, move |_| { glib::spawn_future_local(async move { me.look_up().await }); }));
+        me.dialog.ok.connect_clicked(glib::clone!(#[weak] me, move |_| { glib::spawn_future_local(async move { me.use_spot().await }); }));
+        let keep = me.clone();
+        me.dialog.open(Some(me.search.upcast_ref()), move || drop(keep));
         Some(me)
     }
     fn go_to(&self, lat: f64, lng: f64, zoom: f64) {
@@ -107,8 +129,8 @@ impl MapDialog {
         self.found.remove_all();
         self.results.set_visible(!places.is_empty());
         for p in places {
-            let b = gtk::Button::builder().css_classes(["flat"]).child(&gtk::Label::builder().label(&p.name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build()).build();
-            b.connect_clicked(on!(self => me, p, |_| me.choose(&p)));
+            let b = gtk::Button::builder().child(&gtk::Label::builder().label(&p.name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build()).build();
+            b.connect_clicked(glib::clone!(#[weak(rename_to = me)] self, move |_| me.choose(&p)));
             self.found.append(&super::dialogs::row(&b));
         }
     }
@@ -142,9 +164,9 @@ impl MapDialog {
             }
         }
         // Closed while the name was being looked up means the person changed their mind
-        if self.dialog.window.is_visible() {
+        if self.dialog.is_open() {
             self.app.fill(values);
-            self.dialog.window.close();
+            self.dialog.close();
         }
     }
 }

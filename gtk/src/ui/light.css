@@ -1,0 +1,27 @@
+/* Material 3 colour roles. The greys carry no tint, so they do not change how photos look. */
+@define-color retag_primary #006a63;
+@define-color retag_on_primary #ffffff;
+@define-color retag_primary_container #91f4e9;
+@define-color retag_on_primary_container #00504a;
+@define-color retag_secondary_container #d0e7e3;
+@define-color retag_on_secondary_container #364b48;
+@define-color retag_tertiary #825500;
+@define-color retag_tertiary_container #ffddb3;
+@define-color retag_on_tertiary_container #633f00;
+@define-color retag_error #ba1a1a;
+@define-color retag_on_error #ffffff;
+@define-color retag_error_container #ffdad6;
+@define-color retag_on_error_container #93000a;
+@define-color retag_surface #f9f9f9;
+@define-color retag_on_surface #1b1b1b;
+@define-color retag_on_surface_variant #464746;
+@define-color retag_surface_container_lowest #ffffff;
+@define-color retag_surface_container_low #f3f3f3;
+@define-color retag_surface_container #eeeeee;
+@define-color retag_surface_container_high #e8e8e8;
+@define-color retag_surface_container_highest #e2e2e2;
+@define-color retag_outline #777776;
+@define-color retag_outline_variant #c7c6c5;
+@define-color retag_inverse_surface #303030;
+@define-color retag_inverse_on_surface #f1f1f1;
+@define-color retag_inverse_primary #74d7cd;

@@ -4,15 +4,17 @@ pub mod form;
 pub mod item;
 mod map;
 mod restore;
+pub mod theme;
 mod thumbs;
 mod viewer;
+pub mod widgets;
 
 use crate::engine::{Engine, Job, Outcome, Photo};
 use crate::exiftool;
 use crate::fields::{self as f, FIELDS, GROUPS, Values, field, normalize};
 use crate::places::Places;
 use crate::store::{Preset, Store};
-use form::{Form, Input, Look, in_words, summary_keys, toggle};
+use form::{Form, Input, Look, in_words, summary_keys};
 use futures_util::StreamExt;
 use gtk::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -25,8 +27,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use theme::Theme;
+use widgets::{Wrap, button, dropdown, icon, icon_button, set_text, toggle};
 
-pub use dialogs::{Chooser, Manager};
+pub use dialogs::{Chooser, Dialog, Manager};
 pub use map::MapDialog;
 pub use restore::RestoreDialog;
 
@@ -55,12 +59,6 @@ pub(crate) use on;
 pub fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
-pub(crate) fn icon_button(icon: &str, label: &str) -> gtk::Button {
-    let b = gtk::Button::builder().icon_name(icon).tooltip_text(label).build();
-    b.update_property(&[gtk::accessible::Property::Label(label)]);
-    b
-}
-
 /// Without a connection for screen readers, as on a bare system, GTK 4.24 crashes when asked to announce something
 fn can_announce(window: &gtk::ApplicationWindow) -> bool {
     use glib::translate::{ToGlibPtr, from_glib_full};
@@ -88,9 +86,21 @@ pub struct App {
     pub store: Store,
     pub places: Places,
     pub window: gtk::ApplicationWindow,
-    /// The normal view, or one photo large
-    pub pages: gtk::Stack,
+    /// Everything but the dialogs, which lie over it
+    main: gtk::Box,
+    layers: gtk::Overlay,
+    /// What lies over the window, and where the keyboard was before
+    over: RefCell<Vec<(gtk::Widget, Option<gtk::Widget>)>>,
     pub viewer: viewer::Viewer,
+    pub theme: Rc<Theme>,
+    theme_button: gtk::Button,
+    /// Parts that move or shrink in a narrow window
+    selectbar: gtk::Box,
+    looks: gtk::Box,
+    panes: gtk::Box,
+    panel: gtk::Box,
+    foot: gtk::Box,
+    fitted: Cell<(i32, i32)>,
 
     all: gio::ListStore,
     by_path: RefCell<HashMap<PathBuf, Item>>,
@@ -102,6 +112,7 @@ pub struct App {
     pub area: gtk::Stack,
     pub nothing: gtk::Label,
     pub show: gtk::DropDown,
+    show_around: gtk::Overlay,
     show_names: gtk::StringList,
     pub sort: gtk::DropDown,
     pub size: gtk::Scale,
@@ -113,7 +124,7 @@ pub struct App {
     pub edits: RefCell<Values>,
     shared: RefCell<BTreeMap<&'static str, Shared>>,
     pub presets: RefCell<Vec<Preset>>,
-    pub chips: gtk::FlowBox,
+    pub chips: gtk::Box,
     chips_help: gtk::Label,
     manage: gtk::Button,
     fill_from: gtk::Button,
@@ -123,7 +134,7 @@ pub struct App {
     pub select_all: gtk::Button,
     pub select_none: gtk::Button,
     pub remove: gtk::Button,
-    status: gtk::Revealer,
+    pub status: gtk::Box,
     pub status_text: gtk::Label,
     pub status_undo: gtk::Button,
     progress: gtk::ProgressBar,
@@ -190,12 +201,7 @@ impl App {
         let engine = Arc::new(Engine::new(data, program));
         engine.tool.version()?;
         shumate::functions::set_user_agent(Some(crate::places::AGENT));
-        gtk::Window::set_default_icon_name(APP_ID);
-        if let Some(display) = gdk::Display::default() {
-            let css = gtk::CssProvider::new();
-            css.load_from_string(include_str!("style.css"));
-            gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-        }
+        Theme::prepare();
         let (loader, thumbs) = thumbs::Loader::start(&engine);
         let app = Rc::new(Self::build(gtk_app, engine, store, loader));
         app.connect(thumbs);
@@ -229,134 +235,170 @@ impl App {
 
         // What to look at
         let show_names = gtk::StringList::new(&SHOW.map(|(_, text)| text));
-        let show = gtk::DropDown::builder().model(&show_names).tooltip_text("Show only the photos that still lack something. RAW files are left out, because they are never changed.").build();
-        let sort = gtk::DropDown::from_strings(&SORT.map(|(_, text)| text));
+        let show = dropdown(&show_names, false);
+        show.set_tooltip_text(Some("Show only the photos that still lack something. RAW files are left out, because they are never changed."));
+        let sort = dropdown(&gtk::StringList::new(&SORT.map(|(_, text)| text)), false);
         sort.set_tooltip_text(Some("Order"));
         let size = gtk::Scale::with_range(gtk::Orientation::Horizontal, 140.0, 380.0, 8.0);
-        size.set_width_request(110);
+        size.set_width_request(104);
         size.set_tooltip_text(Some("Photo size"));
         for (w, name) in [(show.upcast_ref::<gtk::Widget>(), "Which photos to show"), (sort.upcast_ref(), "Order"), (size.upcast_ref(), "Photo size")] {
             w.update_property(&[gtk::accessible::Property::Label(name)]);
         }
-        let looks = gtk::Box::builder().spacing(6).margin_top(6).margin_bottom(6).margin_start(8).margin_end(8).build();
-        looks.append(&show);
-        looks.append(&sort);
-        looks.append(&gtk::Box::builder().hexpand(true).build());
-        looks.append(&size);
+        let pick = |name: &str, d: &gtk::DropDown| {
+            let sign = icon(name);
+            sign.set_halign(gtk::Align::Start);
+            sign.set_can_target(false);
+            let o = gtk::Overlay::builder().child(d).valign(gtk::Align::Center).css_classes(["pick"]).build();
+            o.add_overlay(&sign);
+            o
+        };
+        let show_around = pick("filter-list", &show);
+        let sizes = gtk::Box::builder().spacing(8).margin_start(8).css_classes(["size"]).build();
+        sizes.append(&icon("photo-size-select-large"));
+        sizes.append(&size);
+        let looks = gtk::Box::builder().spacing(8).build();
+        for w in [show_around.upcast_ref::<gtk::Widget>(), pick("sort", &sort).upcast_ref(), sizes.upcast_ref()] {
+            looks.append(w);
+        }
+        let count = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["count"]).build();
+        let select_all = icon_button("select-all", "Select all (Ctrl+A)");
+        let select_none = icon_button("deselect", "Select none (Ctrl+Shift+A)");
+        let remove = icon_button("playlist-remove", "Take off this list (Delete). The files stay where they are.");
+        let chosen = gtk::Box::builder().build();
+        for b in [&select_all, &select_none, &remove] {
+            chosen.append(b);
+        }
+        let first = gtk::Box::builder().spacing(16).build();
+        for w in [count.upcast_ref::<gtk::Widget>(), looks.upcast_ref(), chosen.upcast_ref()] {
+            first.append(w);
+        }
+        let selectbar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["selectbar"]).build();
+        selectbar.append(&first);
 
-        let grid = gtk::GridView::builder().model(&selection).enable_rubberband(true).min_columns(1).vexpand(true).css_classes(["retag-photos"]).build();
+        let grid = gtk::GridView::builder().tab_behavior(gtk::ListTabBehavior::Item).model(&selection).enable_rubberband(true).min_columns(1).vexpand(true).css_classes(["photos"]).build();
         grid.update_property(&[gtk::accessible::Property::Label("Photos")]);
-        let scroll = gtk::ScrolledWindow::builder().child(&grid).hscrollbar_policy(gtk::PolicyType::Never).build();
-        let blank = |title: &gtk::Label, text: Option<&str>, more: Option<&gtk::Button>| {
-            let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).valign(gtk::Align::Center).halign(gtk::Align::Center).margin_start(24).margin_end(24).build();
-            title.add_css_class("title-2");
-            title.set_wrap(true);
-            title.set_justify(gtk::Justification::Center);
-            b.append(title);
-            if let Some(t) = text {
-                b.append(&gtk::Label::builder().label(t).wrap(true).max_width_chars(48).justify(gtk::Justification::Center).css_classes(["dim-label"]).build());
-            }
-            if let Some(m) = more {
-                m.set_halign(gtk::Align::Center);
-                b.append(m);
+        let scroll = gtk::ScrolledWindow::builder().child(&grid).hscrollbar_policy(gtk::PolicyType::Never).overlay_scrolling(false).build();
+        let blank = |parts: &[&gtk::Widget]| {
+            let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).valign(gtk::Align::Center).halign(gtk::Align::Center).css_classes(["empty"]).build();
+            for w in parts {
+                w.set_halign(gtk::Align::Center);
+                b.append(*w);
             }
             b
         };
-        let nothing = gtk::Label::new(None);
-        let area = gtk::Stack::builder().vexpand(true).build();
-        area.add_named(&blank(&gtk::Label::new(Some("Drop your exported photos here")), Some("Add single photos or whole folders. You can add RAW files too, to copy their metadata. They are never changed."), None), Some("empty"));
-        area.add_named(&blank(&nothing, None, Some(&gtk::Button::builder().label("Show all photos").action_name("win.show-all").build())), Some("nothing"));
+        let art = icon("add-photo-alternate");
+        art.add_css_class("art");
+        let words = |class: &str, text: &str| gtk::Label::builder().label(text).wrap(true).max_width_chars(62).justify(gtk::Justification::Center).css_classes([class]).build();
+        let nothing = words("h2", "");
+        let show_all = button("tonal", None, "Show all photos");
+        show_all.set_action_name(Some("win.show-all"));
+        let area = gtk::Stack::builder().vexpand(true).hhomogeneous(false).vhomogeneous(false).build();
+        area.add_named(&blank(&[art.upcast_ref(), words("h1", "Drop your exported photos here").upcast_ref(), words("help", "Add single photos or whole folders. You can add RAW files too, to copy their metadata. They are never changed.").upcast_ref()]), Some("empty"));
+        area.add_named(&blank(&[nothing.upcast_ref(), show_all.upcast_ref()]), Some("nothing"));
         area.add_named(&scroll, Some("photos"));
-
-        // What is going on, and what is selected
-        let status_text = gtk::Label::builder().xalign(0.0).hexpand(true).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
-        let status_undo = gtk::Button::builder().label("Undo").valign(gtk::Align::Center).build();
-        let progress = gtk::ProgressBar::builder().visible(false).build();
-        let line = gtk::Box::builder().spacing(8).margin_top(8).margin_bottom(8).margin_start(12).margin_end(8).build();
-        line.append(&status_text);
-        line.append(&status_undo);
-        let lines = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        lines.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        lines.append(&progress);
-        lines.append(&line);
-        let status = gtk::Revealer::builder().child(&lines).transition_type(gtk::RevealerTransitionType::SlideUp).build();
-        let count = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
-        let select_all = icon_button("edit-select-all-symbolic", "Select all (Ctrl+A)");
-        let select_none = icon_button("edit-clear-all-symbolic", "Select none (Ctrl+Shift+A)");
-        let remove = icon_button("list-remove-symbolic", "Take off this list (Delete). The files stay where they are.");
-        let chosen = gtk::ActionBar::new();
-        count.set_margin_start(6);
-        chosen.pack_start(&count);
-        for b in [&remove, &select_none, &select_all] {
-            b.add_css_class("flat");
-            chosen.pack_end(b);
-        }
-        let left = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
-        left.append(&looks);
+        let left = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).overflow(gtk::Overflow::Hidden).css_classes(["pane"]).build();
+        left.append(&selectbar);
         left.append(&area);
-        left.append(&status);
-        left.append(&chosen);
 
         // Values
         let form = Form::new();
-        let chips = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(12).css_classes(["retag-presets"]).build();
-        let chips_help = gtk::Label::builder().label("Open a section below, fill it in and choose “Save as preset”.").xalign(0.0).wrap(true).css_classes(["dim-label"]).build();
-        let manage = icon_button("document-edit-symbolic", "Edit presets");
-        manage.add_css_class("flat");
-        let fill_from = gtk::Button::builder().label("Copy from a photo").tooltip_text("Take values from any photo, such as the place from a phone picture").css_classes(["flat"]).build();
-        let head = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        head.append(&gtk::Label::builder().label("Presets").xalign(0.0).hexpand(true).css_classes(["heading"]).build());
+        let chips = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        chips.set_layout_manager(Some(Wrap::default()));
+        let chips_help = gtk::Label::builder().label("Open a section below, fill it in and choose “Save as preset”.").xalign(0.0).wrap(true).css_classes(["help"]).build();
+        let both = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_end(12).build();
+        both.append(&chips);
+        both.append(&chips_help);
+        let manage = icon_button("edit", "Edit presets");
+        let fill_from = button("text", Some("content-copy"), "Copy from a photo");
+        fill_from.set_tooltip_text(Some("Take values from any photo, such as the place from a phone picture"));
+        let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        head.append(&gtk::Label::builder().label("Presets").xalign(0.0).hexpand(true).css_classes(["h2"]).build());
         head.append(&fill_from);
         head.append(&manage);
-        let values = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(6).margin_bottom(12).margin_start(12).margin_end(12).build();
-        for w in [head.upcast_ref::<gtk::Widget>(), chips.upcast_ref(), chips_help.upcast_ref(), form.root.upcast_ref()] {
-            values.append(w);
-        }
-        let summary = gtk::Label::builder().xalign(0.0).wrap(true).margin_start(6).build();
-        let discard = gtk::Button::builder().label("Discard").css_classes(["flat"]).build();
-        let write = gtk::Button::builder().label("Write").css_classes(["suggested-action"]).tooltip_text("Ctrl+S").build();
-        let buttons = gtk::Box::builder().spacing(6).halign(gtk::Align::End).build();
+        let presets_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).css_classes(["presets"]).build();
+        presets_box.append(&head);
+        presets_box.append(&gtk::ScrolledWindow::builder().child(&both).hscrollbar_policy(gtk::PolicyType::Never).overlay_scrolling(false).propagate_natural_height(true).max_content_height(152).build());
+        let summary = gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).css_classes(["help"]).build();
+        let discard = button("text", None, "Discard");
+        let write = button("filled", Some("check"), "Write");
+        write.set_tooltip_text(Some("Ctrl+S"));
+        let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
         buttons.append(&discard);
         buttons.append(&write);
-        let foot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
+        let foot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).css_classes(["commit"]).build();
         foot.append(&summary);
         foot.append(&buttons);
-        let right = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(340).css_classes(["retag-panel"]).build();
-        right.append(&gtk::ScrolledWindow::builder().child(&values).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());
-        right.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        right.append(&foot);
+        // Something inside wants to grow, but the panel as a whole keeps its width
+        let panel = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(false).overflow(gtk::Overflow::Hidden).css_classes(["pane"]).build();
+        panel.append(&presets_box);
+        panel.append(&gtk::ScrolledWindow::builder().child(&form.root).hscrollbar_policy(gtk::PolicyType::Never).overlay_scrolling(false).vexpand(true).css_classes(["form"]).build());
+        panel.append(&foot);
 
-        let main = gtk::Paned::builder().start_child(&left).end_child(&right).shrink_start_child(false).shrink_end_child(false).resize_end_child(false).build();
-        let viewer = viewer::Viewer::new();
-        let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(120).build();
-        pages.add_named(&main, Some("main"));
-        pages.add_named(&viewer.root, Some("viewer"));
+        // Top of the window. The logo opens what has no place elsewhere.
+        let logo = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+        logo.append(&gtk::Image::builder().icon_name(APP_ID).pixel_size(36).build());
+        logo.append(&gtk::Label::builder().label("Retag").css_classes(["wordmark"]).build());
+        let brand = gtk::MenuButton::builder().child(&logo).valign(gtk::Align::Center).css_classes(["brand"]).tooltip_text("About Retag").primary(true)
+            .popover(&widgets::menu(&[(Some("folder-open"), "Folder with presets and settings", "win.data"), (Some("notes"), "About Retag", "win.about")])).build();
+        let undo = button("text", Some("undo"), "Undo last write");
+        let restore = button("tonal", Some("settings-backup-restore"), "Restore from RAW");
+        let add_inside = widgets::inside(Some("add"), "Add", 8);
+        let arrow = icon("arrow-drop-down");
+        arrow.set_pixel_size(24);
+        add_inside.append(&arrow);
+        let add_menu = widgets::menu(&[(Some("add-photo-alternate"), "Photos", "win.add-photos"), (Some("create-new-folder"), "A whole folder", "win.add-folder")]);
+        add_menu.set_halign(gtk::Align::End);
+        let add = gtk::MenuButton::builder().child(&add_inside).popover(&add_menu).valign(gtk::Align::Center).css_classes(["btn", "filled", "with-icon"]).tooltip_text("Add photos (Ctrl+O)").build();
+        let theme_button = icon_button("routine", "");
+        let bar = gtk::Box::builder().spacing(8).css_classes(["topbar"]).build();
+        let controls = |side| {
+            let c = gtk::WindowControls::builder().side(side).valign(gtk::Align::Center).build();
+            c.bind_property("empty", &c, "visible").invert_boolean().sync_create().build();
+            // The bar has its own logo, so the small one that some systems put beside the buttons is left out
+            if let Some(system) = gtk::Settings::default() {
+                system.bind_property("gtk-decoration-layout", &c, "decoration-layout").sync_create()
+                    .transform_to(|_, layout: Option<String>| Some(layout.map(|l| l.split(':').map(|side| side.split(',').filter(|x| !["icon", "menu", "appmenu"].contains(x)).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(":")))).build();
+            }
+            c
+        };
+        for w in [controls(gtk::PackType::Start).upcast_ref::<gtk::Widget>(), brand.upcast_ref(), gtk::Box::builder().hexpand(true).build().upcast_ref(), undo.upcast_ref(), restore.upcast_ref(), add.upcast_ref(), theme_button.upcast_ref(), controls(gtk::PackType::End).upcast_ref()] {
+            bar.append(w);
+        }
+        let panes = gtk::Box::builder().spacing(16).margin_start(16).margin_end(16).margin_bottom(16).vexpand(true).build();
+        panes.append(&left);
+        panes.append(&panel);
+        let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        main.append(&gtk::WindowHandle::builder().child(&bar).build());
+        main.append(&panes);
 
-        // Top of the window
-        let add_menu = gio::Menu::new();
-        add_menu.append(Some("_Photos…"), Some("win.add-photos"));
-        add_menu.append(Some("A whole _folder…"), Some("win.add-folder"));
-        let menu = gio::Menu::new();
-        menu.append(Some("Open the folder with _presets and settings"), Some("win.data"));
-        menu.append(Some("_About Retag"), Some("win.about"));
-        let undo = gtk::Button::builder().label("Undo last write").build();
-        let restore = gtk::Button::builder().label("Restore from RAW").build();
-        let bar = gtk::HeaderBar::new();
-        bar.pack_start(&gtk::MenuButton::builder().label("Add").menu_model(&add_menu).tooltip_text("Add photos (Ctrl+O)").build());
-        bar.pack_start(&restore);
-        bar.pack_end(&gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).primary(true).tooltip_text("Menu").build());
-        bar.pack_end(&undo);
+        // What is going on
+        let status_text = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).max_width_chars(80).build();
+        let status_undo = button("text", None, "Undo");
+        let status = gtk::Box::builder().spacing(8).halign(gtk::Align::Start).valign(gtk::Align::End).visible(false).css_classes(["snackbar"]).build();
+        status.append(&status_text);
+        status.append(&status_undo);
+        let progress = gtk::ProgressBar::builder().visible(false).valign(gtk::Align::Start).can_target(false).css_classes(["progress"]).build();
+        progress.update_property(&[gtk::accessible::Property::Label("Progress")]);
+        // Lets the window get narrower than its parts need right now, for they only move once it has. See fit().
+        let shrink = gtk::ScrolledWindow::builder().child(&main).hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::External).build();
+        let layers = gtk::Overlay::builder().child(&shrink).build();
+        layers.add_overlay(&status);
+        layers.add_overlay(&progress);
 
-        let (w, h) = (settings.get("width").and_then(Value::as_i64).unwrap_or(1180), settings.get("height").and_then(Value::as_i64).unwrap_or(760));
-        let window = gtk::ApplicationWindow::builder().application(gtk_app).title("Retag").titlebar(&bar).child(&pages).default_width(w as i32).default_height(h as i32).build();
+        let (w, h) = (settings.get("width").and_then(Value::as_i64).unwrap_or(1360), settings.get("height").and_then(Value::as_i64).unwrap_or(860));
+        let window = gtk::ApplicationWindow::builder().application(gtk_app).title("Retag").child(&layers).default_width(w as i32).default_height(h as i32).width_request(480).height_request(360).css_classes(["retag"]).build();
+        // The bar on top is part of the window, so that dialogs can lie over it. This takes the place of the usual one.
+        window.set_titlebar(Some(&gtk::Box::builder().visible(false).build()));
         if settings.get("maximized") == Some(&json!(true)) {
             window.maximize();
         }
-        main.set_position(settings.get("split").and_then(Value::as_i64).map_or(w as i32 - 380, |x| x as i32));
+        let theme = Theme::new(&window, settings.get("theme").and_then(Value::as_str));
 
         Self {
-            engine, store, places: Places::default(), window, pages, viewer,
-            all, by_path: RefCell::default(), filter, sorter, view, selection, grid, area, nothing, show, show_names, sort, size,
+            engine, store, places: Places::default(), window, main, layers, over: RefCell::default(), viewer: viewer::Viewer::new(),
+            theme, theme_button, selectbar, looks, panes, panel, foot, fitted: Cell::default(),
+            all, by_path: RefCell::default(), filter, sorter, view, selection, grid, area, nothing, show, show_around, show_names, sort, size,
             tiles: RefCell::default(), loader, memory: Cell::default(),
             form, edits: RefCell::default(), shared: RefCell::default(), presets: RefCell::new(presets), chips, chips_help, manage, fill_from, settings: RefCell::new(settings),
             count, select_all, select_none, remove, status, status_text, status_undo, progress, status_timer: RefCell::default(),
@@ -373,6 +415,7 @@ impl App {
             let tile = Tile::default();
             tile.set_size(app.size.value() as i32);
             app.tiles.borrow_mut().push(tile.downgrade());
+            tile.zoom().connect_clicked(glib::clone!(#[weak] app, #[weak] tile, move |_| if let Some(item) = tile.item() { app.open_viewer(&item) }));
             cell(o).set_child(Some(&tile));
         }));
         factory.connect_bind(on!(app, |_, o| {
@@ -437,15 +480,12 @@ impl App {
             match &b.input {
                 Input::Line(e) => {
                     e.connect_changed(on!(app, |_| app.typed(key)));
-                    e.connect_icon_release(on!(app, |_, _| app.reset(key)));
                     // Enter moves on, so a value can be typed and tidied without the mouse
                     e.connect_activate(on!(app, |_| { app.window.child_focus(gtk::DirectionType::TabForward); }));
                 }
-                Input::Text(v, button) => {
-                    v.buffer().connect_changed(on!(app, |_| app.typed(key)));
-                    button.connect_clicked(on!(app, |_| app.reset(key)));
-                }
+                Input::Text(v, _) => { v.buffer().connect_changed(on!(app, |_| app.typed(key))); }
             }
+            b.reset.connect_clicked(on!(app, |_| app.reset(key)));
             let focus = gtk::EventControllerFocus::new();
             focus.connect_leave(on!(app, |_| app.tidy(key)));
             b.widget().add_controller(focus);
@@ -473,8 +513,12 @@ impl App {
         for s in &app.form.sections {
             let id = s.id;
             s.save.connect_clicked(on!(app, |_| { glib::spawn_future_local(on!(app => app, async move { app.save_preset(id).await })); }));
-            s.root.connect_expanded_notify(on!(app, |_| if !app.quiet.get() {
-                let open: Vec<&str> = app.form.sections.iter().filter(|s| s.root.is_expanded()).map(|s| s.id).collect();
+            s.head.connect_clicked(on!(app, |_| {
+                let all = &app.form.sections;
+                if let Some(s) = all.iter().find(|s| s.id == id) {
+                    s.set_open(!s.is_open());
+                }
+                let open: Vec<&str> = all.iter().filter(|s| s.is_open()).map(|s| s.id).collect();
                 app.remember("open", json!(open));
             }));
         }
@@ -493,7 +537,8 @@ impl App {
         // Actions with a shortcut or a place in a menu
         let action = |name: &str, keys: &[&str], run: Box<dyn Fn(&Rc<Self>)>| {
             let a = gio::SimpleAction::new(name, None);
-            a.connect_activate(on!(app, |_, _| run(app)));
+            // Shortcuts have no say while a dialog is open
+            a.connect_activate(on!(app, |_, _| if app.over.borrow().is_empty() { run(app) }));
             app.window.add_action(&a);
             if let Some(g) = app.window.application() {
                 g.set_accels_for_action(&format!("win.{name}"), keys);
@@ -504,37 +549,38 @@ impl App {
         action("show-all", &[], Box::new(|app| app.show_only("all")));
         action("write", &["<Control>s"], Box::new(|app| if app.write.is_sensitive() { app.write.emit_clicked() }));
         action("data", &[], Box::new(|app| gtk::FileLauncher::new(Some(&gio::File::for_path(app.store.dir()))).launch(Some(&app.window), gio::Cancellable::NONE, |_| {})));
-        action("about", &[], Box::new(|app| {
-            let about = gtk::AboutDialog::builder().transient_for(&app.window).modal(true).program_name("Retag").version(env!("CARGO_PKG_VERSION"))
-                .comments("Puts metadata back on exported photos.\nExifTool does the reading and writing.\nMap and place names © OpenStreetMap contributors.").build();
-            // The icon only exists once the app is installed
-            if gtk::IconTheme::for_display(&WidgetExt::display(&app.window)).has_icon(APP_ID) {
-                about.set_logo_icon_name(Some(APP_ID));
-            }
-            about.present();
+        action("about", &[], Box::new(|app| app.about()));
+        app.theme_button.connect_clicked(on!(app, |_| { app.theme.next(); app.remember("theme", json!(app.theme.choice().0)); app.render_theme(); }));
+        app.window.connect_realize(on!(app, |w| if let Some(s) = w.surface() {
+            // The parts can only move once this round of placing them is over
+            s.connect_layout(on!(app, |_, _, _| { let app = app.clone(); glib::idle_add_local_once(move || app.fit()); }));
         }));
 
-        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-        drop.connect_drop(on!(app, |_, value, _, _| {
+        let files = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        files.connect_drop(on!(app, |_, value, _, _| {
             let Ok(list) = value.get::<gdk::FileList>() else { return false };
             let paths: Vec<PathBuf> = list.files().iter().filter_map(FileExt::path).collect();
             glib::spawn_future_local(on!(app => app, async move { app.add_paths(paths).await }));
             true
         }));
-        app.window.add_controller(drop);
+        let sheet = app.selectbar.parent().expect("the left side");
+        files.connect_enter(glib::clone!(#[weak] sheet, #[upgrade_or] gdk::DragAction::empty(), move |_, _, _| { toggle(&sheet, "dropping", true); gdk::DragAction::COPY }));
+        files.connect_leave(move |_| toggle(&sheet, "dropping", false));
+        app.window.add_controller(files);
 
         app.window.connect_close_request(on!(app, |w| {
             if app.writing.get() {
-                gtk::AlertDialog::builder().modal(true).message("Still writing to your photos").detail("Close the window once it has finished.").build().show(Some(w));
+                let d = Dialog::new(app, "Still writing to your photos", None, 420);
+                d.add(&dialogs::help("Close the window once it has finished."));
+                let keep = d.clone();
+                d.open(None, move || drop(keep));
                 return glib::Propagation::Stop;
             }
-            let split = app.pages.child_by_name("main").and_downcast::<gtk::Paned>().map(|p| p.position());
             let mut s = app.settings.borrow().clone();
             s.insert("maximized".into(), json!(w.is_maximized()));
             if !w.is_maximized() {
                 s.insert("width".into(), json!(w.width()));
                 s.insert("height".into(), json!(w.height()));
-                s.insert("split".into(), json!(split));
             }
             let _ = app.store.save_settings(&s);
             glib::Propagation::Proceed
@@ -546,12 +592,14 @@ impl App {
         self.quietly(|| {
             let s = self.settings.borrow();
             for section in &self.form.sections {
-                section.root.set_expanded(s.get("open").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == section.id)));
+                section.set_open(s.get("open").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == section.id)));
             }
             self.sort.set_selected(SORT.iter().position(|(k, _)| *k == self.view.sort.get()).unwrap_or(0) as u32);
             self.size.set_value(s.get("size").and_then(Value::as_f64).unwrap_or(188.0).clamp(140.0, 380.0));
         });
         self.resize(self.size.value() as i32);
+        self.render_theme();
+        self.fit();
         self.build_chips();
         self.render();
     }
@@ -562,6 +610,71 @@ impl App {
         self.quiet.set(before);
         r
     }
+    fn render_theme(&self) {
+        let (_, name, text) = self.theme.choice();
+        self.theme_button.set_icon_name(&format!("retag-{name}-symbolic"));
+        self.theme_button.set_tooltip_text(Some(text));
+        self.theme_button.update_property(&[gtk::accessible::Property::Label(text)]);
+    }
+
+    /* ---------- Layers ---------- */
+
+    pub(crate) fn lay_over(&self, layer: &impl IsA<gtk::Widget>) {
+        let before = gtk::prelude::GtkWindowExt::focus(&self.window);
+        for (below, _) in self.over.borrow().iter() {
+            below.set_can_focus(false);
+        }
+        self.main.set_can_focus(false);
+        self.status.set_can_focus(false);
+        self.over.borrow_mut().push((layer.clone().upcast(), before));
+        self.layers.add_overlay(layer);
+    }
+    pub(crate) fn lift(&self, layer: &impl IsA<gtk::Widget>) {
+        let mut over = self.over.borrow_mut();
+        let Some(at) = over.iter().position(|(w, _)| w == layer.upcast_ref::<gtk::Widget>()) else { return };
+        let (_, before) = over.remove(at);
+        match over.last() {
+            Some((below, _)) => below.set_can_focus(true),
+            None => {
+                self.main.set_can_focus(true);
+                self.status.set_can_focus(true);
+            }
+        }
+        drop(over);
+        self.layers.remove_overlay(layer);
+        if let Some(w) = before.filter(WidgetExt::is_mapped) {
+            w.grab_focus();
+        }
+    }
+    /// The same steps as the window gets narrower: a second line above the photos, less room on the right and short buttons on top, and at last the values below the photos
+    fn fit(&self) {
+        let size = if self.window.width() > 0 { (self.window.width(), self.window.height()) } else { self.window.default_size() };
+        if self.fitted.replace(size) == size {
+            return;
+        }
+        let (width, height) = size;
+        let stacked = width < 860;
+        let direction = |vertical| if vertical { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal };
+        self.panes.set_orientation(direction(stacked));
+        self.foot.set_orientation(direction(!stacked));
+        self.panel.set_size_request(if stacked { -1 } else if width < 960 { 340 } else { 408 }, if stacked { (height - 104) * 11 / 20 } else { -1 });
+        let first = self.selectbar.first_child().and_downcast::<gtk::Box>().expect("the first line");
+        let two = self.looks.parent().as_ref() != Some(first.upcast_ref());
+        if two != (width < 1240) {
+            self.looks.unparent();
+            if two {
+                first.insert_child_after(&self.looks, Some(&self.count));
+            } else {
+                self.selectbar.append(&self.looks);
+            }
+        }
+        for b in [&self.undo, &self.restore] {
+            if let Some(words) = b.child().and_then(|c| c.last_child()) {
+                words.set_visible(width >= 900);
+            }
+        }
+    }
+
     pub(crate) fn remember(&self, key: &str, value: Value) {
         self.settings.borrow_mut().insert(key.into(), value);
         if let Err(e) = self.store.save_settings(&self.settings.borrow()) {
@@ -579,9 +692,9 @@ impl App {
             old.remove();
         }
         self.status_text.set_text(text);
-        toggle(&self.status_text, "error", how == Say::Bad);
+        toggle(&self.status, "bad", how == Say::Bad);
         self.status_undo.set_visible(how == Say::Undo);
-        self.status.set_reveal_child(true);
+        self.status.set_visible(true);
         if how == Say::Working {
             return;
         }
@@ -591,7 +704,7 @@ impl App {
         let seconds = if how == Say::Info { 5 } else { 15 };
         let status = self.status.clone();
         self.status_timer.replace(Some(glib::timeout_add_local(Duration::from_secs(seconds), move || {
-            status.set_reveal_child(false);
+            status.set_visible(false);
             glib::ControlFlow::Continue
         })));
     }
@@ -643,16 +756,16 @@ impl App {
         }
     }
     async fn pick_photo_folder(self: Rc<Self>) {
-        if let Some(folder) = self.pick_folder(&self.window, "Add a folder of photos", "photoFolder").await {
+        if let Some(folder) = self.pick_folder("Add a folder of photos", "photoFolder").await {
             self.add_paths(vec![folder]).await;
         }
     }
-    pub(crate) async fn pick_folder(&self, over: &impl IsA<gtk::Window>, title: &str, setting: &str) -> Option<PathBuf> {
+    pub(crate) async fn pick_folder(&self, title: &str, setting: &str) -> Option<PathBuf> {
         let d = gtk::FileDialog::builder().title(title).build();
         if let Some(p) = self.setting(setting) {
             d.set_initial_folder(Some(&gio::File::for_path(p)));
         }
-        let folder = d.select_folder_future(Some(over)).await.ok()?.path()?;
+        let folder = d.select_folder_future(Some(&self.window)).await.ok()?.path()?;
         self.remember(setting, json!(folder.to_string_lossy()));
         Some(folder)
     }
@@ -872,7 +985,8 @@ impl App {
             (0, _) => format!("{shown} of {}", plural(total, "photo")),
             _ => format!("{chosen} of {shown} selected"),
         });
-        self.show.set_sensitive(total > 0);
+        self.selectbar.set_visible(total > 0);
+        toggle(&self.show_around, "on", show != "all");
         self.select_all.set_sensitive(chosen < shown);
         self.select_none.set_sensitive(chosen > 0);
         self.remove.set_sensitive(chosen > 0 && !self.writing.get());
@@ -892,8 +1006,8 @@ impl App {
             edited: edit.is_some(),
             can_reset: edit.is_some() || now.mixed || !now.value.is_empty(),
             placeholder,
+            telling: removing || (now.mixed && edit.is_none()),
             message: problem,
-            wrong: !problem.is_empty(),
         });
         if let Some(days) = &b.calendar
             && let Some(d) = f::parse_date(edit.as_deref().unwrap_or(&now.value)).and_then(|t| glib::DateTime::from_unix_utc(t).ok())
@@ -929,7 +1043,7 @@ impl App {
         } else {
             format!("{} ready.", plural(changes, "change"))
         });
-        self.write.set_label(&if targets > 0 && changes > 0 { format!("Write to {}", plural(targets, "photo")) } else { "Write".into() });
+        set_text(&self.write, &if targets > 0 && changes > 0 { format!("Write to {}", plural(targets, "photo")) } else { "Write".into() });
         self.write.set_sensitive(!writing && targets > 0 && changes > 0 && wrong.is_empty());
         self.discard.set_sensitive(!writing && changes > 0);
         self.restore.set_sensitive(!writing && targets > 0);
@@ -968,7 +1082,8 @@ impl App {
             text = if !changed.is_empty() { "Will be removed" } else if mixed { "Different in each photo" } else { "Not set" }.into();
         }
         s.summary.set_text(&text.replace('\n', " "));
-        toggle(&s.summary, "error", !wrong.is_empty());
+        toggle(&s.root, "wrong", !wrong.is_empty());
+        toggle(&s.root, "changed", !changed.is_empty());
         s.badge.set_visible(!changed.is_empty());
         s.badge.set_text(&changed.len().to_string());
         s.badge.set_tooltip_text(Some(&plural(changed.len(), "change")));
@@ -1106,14 +1221,15 @@ impl App {
         let mut presets = self.presets.borrow().clone();
         presets.sort_by_cached_key(|p| (order(p), p.name.to_lowercase()));
         for p in &presets {
-            let inside = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            inside.append(&gtk::Image::from_icon_name(form::group_icon(&p.group)));
-            inside.append(&gtk::Label::builder().label(&p.name).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(28).build());
-            let b = gtk::ToggleButton::builder().child(&inside).name(&p.id).tooltip_text(describe(p)).build();
+            let inside = widgets::inside(Some(form::group_icon(&p.group)), &p.name, 8);
+            if let Some(label) = inside.last_child().and_downcast::<gtk::Label>() {
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            }
+            let b = gtk::ToggleButton::builder().child(&inside).name(&p.id).tooltip_text(describe(p)).css_classes(["chip"]).build();
             b.update_property(&[gtk::accessible::Property::Label(&p.name)]);
             let id = p.id.clone();
             b.connect_clicked(on!(self => app, id, |_| app.toggle_preset(&id)));
-            self.chips.append(&gtk::FlowBoxChild::builder().child(&b).focusable(false).halign(gtk::Align::Start).build());
+            self.chips.append(&b);
         }
         self.chips.set_visible(!presets.is_empty());
         self.chips_help.set_visible(presets.is_empty());
@@ -1125,12 +1241,17 @@ impl App {
         self.chip_buttons().into_iter().find(|b| b.widget_name() == id)
     }
     fn chip_buttons(&self) -> Vec<gtk::ToggleButton> {
-        (0..).map_while(|i| self.chips.child_at_index(i)).filter_map(|c| c.child().and_downcast()).collect()
+        std::iter::successors(self.chips.first_child(), WidgetExt::next_sibling).filter_map(|c| c.downcast().ok()).collect()
     }
     fn render_chips(&self) {
         for b in self.chip_buttons() {
-            let on = self.presets.borrow().iter().find(|p| b.widget_name() == p.id).is_some_and(|p| self.is_on(p));
+            let presets = self.presets.borrow();
+            let Some(p) = presets.iter().find(|p| b.widget_name() == p.id) else { continue };
+            let on = self.is_on(p);
             b.set_active(on);
+            if let Some(sign) = b.child().and_then(|c| c.first_child()).and_downcast::<gtk::Image>() {
+                sign.set_icon_name(Some(&format!("retag-{}-symbolic", if on { "check" } else { form::group_icon(&p.group) })));
+            }
         }
     }
     fn toggle_preset(&self, id: &str) {

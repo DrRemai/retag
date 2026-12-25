@@ -1,5 +1,6 @@
 //! One photo on the list, and the tile that shows it.
 use crate::engine::Photo;
+use super::widgets::{Frame, icon, icon_button};
 use crate::fields::Values;
 use gtk::glib;
 use gtk::prelude::*;
@@ -53,9 +54,11 @@ mod imp {
 
     #[derive(Default)]
     pub struct Tile {
-        pub picture: gtk::Picture,
+        pub frame: Frame,
         pub blank: gtk::Label,
+        pub zoom: OnceCell<gtk::Button>,
         pub name: gtk::Label,
+        pub complete: OnceCell<gtk::Image>,
         pub sub: gtk::Label,
         pub note: gtk::Label,
         pub item: RefCell<Option<super::Item>>,
@@ -75,28 +78,47 @@ mod imp {
             self.parent_constructed();
             let b = self.obj();
             b.set_orientation(gtk::Orientation::Vertical);
-            b.set_spacing(2);
-            self.picture.set_content_fit(gtk::ContentFit::Contain);
-            self.picture.set_can_shrink(true);
-            self.blank.add_css_class("dim-label");
-            let frame = gtk::Overlay::builder().child(&self.blank).margin_bottom(4).build();
-            frame.add_overlay(&self.picture);
-            b.append(&frame);
-            for (l, class) in [(&self.name, "name"), (&self.sub, "dim-label"), (&self.note, "error")] {
-                l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let picture = gtk::Overlay::builder().child(&self.frame).build();
+            self.blank.add_css_class("help");
+            picture.add_overlay(&self.blank);
+            let tick = icon("check");
+            tick.add_css_class("tick");
+            tick.set_halign(gtk::Align::Start);
+            tick.set_valign(gtk::Align::Start);
+            picture.add_overlay(&tick);
+            // The keyboard has the space bar for this, so the button is only there for the mouse
+            let zoom = icon_button("zoom-in", "See it large (Space)");
+            zoom.add_css_class("zoom");
+            zoom.set_can_focus(false);
+            zoom.set_halign(gtk::Align::End);
+            zoom.set_valign(gtk::Align::Start);
+            picture.add_overlay(&zoom);
+            let _ = self.zoom.set(zoom);
+            b.append(&picture);
+
+            for l in [&self.name, &self.sub, &self.note] {
+                l.set_xalign(0.0);
                 l.set_max_width_chars(1);
                 l.set_hexpand(true);
-                l.add_css_class(class);
-                b.append(l);
             }
-            self.name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-            for l in [&self.sub, &self.note] {
-                l.add_css_class("caption");
-            }
-            self.note.set_ellipsize(gtk::pango::EllipsizeMode::None);
+            self.name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            self.name.add_css_class("name");
+            b.append(&self.name);
+            let line = gtk::Box::builder().css_classes(["sub"]).build();
+            let complete = icon("check-circle");
+            line.append(&complete);
+            let _ = self.complete.set(complete);
+            self.sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            line.append(&self.sub);
+            b.append(&line);
+            let line = gtk::Box::builder().css_classes(["note"]).build();
+            let sign = icon("error");
+            sign.set_valign(gtk::Align::Start);
+            line.append(&sign);
             self.note.set_wrap(true);
             self.note.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-            self.note.set_justify(gtk::Justification::Center);
+            line.append(&self.note);
+            b.append(&line);
         }
     }
     impl WidgetImpl for Tile {}
@@ -144,7 +166,7 @@ impl Item {
         let p = self.photo();
         p.writable && p.error.is_none() && !self.is_loading()
     }
-    /// The photo itself, or `None` while it lacks nothing the filter looks for
+    /// Lacks what the filter looks for
     pub fn fits(&self, show: &str) -> bool {
         let p = self.photo();
         match show {
@@ -169,7 +191,8 @@ impl Item {
             5 => "No metadata".into(),
             _ => format!("No {}", missing.join(", ")),
         };
-        if p.raw { (format!("RAW, read only. {text}"), false) } else { (text, missing.is_empty()) }
+        let full = missing.is_empty();
+        (if !p.raw { text } else if full { "RAW, read only".into() } else { format!("RAW, read only. {text}") }, full)
     }
     pub fn by_name(&self, other: &Self) -> std::cmp::Ordering {
         self.imp().order.get().cmp(&other.imp().order.get())
@@ -196,7 +219,10 @@ impl Default for Tile {
 }
 impl Tile {
     pub fn set_size(&self, size: i32) {
-        self.imp().blank.set_size_request(size, size * 2 / 3);
+        self.imp().frame.set_size(size);
+    }
+    pub fn zoom(&self) -> &gtk::Button {
+        self.imp().zoom.get().expect("made with the tile")
     }
     pub fn item(&self) -> Option<Item> {
         self.imp().item.borrow().clone()
@@ -216,20 +242,22 @@ impl Tile {
                 item.disconnect(s);
             }
         }
-        self.imp().picture.set_paintable(gtk::gdk::Paintable::NONE);
+        self.imp().frame.set_texture(None);
     }
     fn show(&self, item: &Item) {
         let imp = self.imp();
         let thumb = item.thumb();
-        imp.picture.set_paintable(thumb.as_ref());
         imp.blank.set_text(if thumb.is_none() && item.imp().thumb_failed.get() { "No preview" } else { "" });
+        imp.frame.set_texture(thumb);
         let (state, full) = item.state();
         let name = item.name();
         imp.name.set_text(&name);
         imp.sub.set_text(&state);
-        if full { imp.sub.add_css_class("complete") } else { imp.sub.remove_css_class("complete") }
+        imp.complete.get().expect("made with the tile").set_visible(full);
         let note = item.problem().or_else(|| item.photo().error.clone());
-        imp.note.set_visible(note.is_some());
+        if let Some(line) = imp.note.parent() {
+            line.set_visible(note.is_some());
+        }
         imp.note.set_text(note.as_deref().unwrap_or(""));
         self.set_tooltip_text(Some(&item.photo().path.to_string_lossy()));
         self.update_property(&[gtk::accessible::Property::Label(&format!("{name}. {state}. {}", note.unwrap_or_default()))]);

@@ -1,5 +1,7 @@
 //! Saving and editing presets, and copying values from another photo.
-use super::{App, Say, describe, form::group_icon, on, plural};
+use super::form::group_icon;
+use super::widgets::{button, centred, dropdown, icon, outlined, set_text};
+use super::{App, Say, describe, on, plural};
 use crate::fields::{FIELDS, GROUPS, Values, field, group_label, normalize, shown};
 use crate::store::Preset;
 use futures_channel::oneshot;
@@ -8,47 +10,87 @@ use gtk::{gdk, gio, glib};
 use serde_json::json;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-/// A window over the main one, with Cancel and one thing to do. Without a name for that, there is only a way to close it.
+/// Lies over the window, with Cancel and one thing to do. Without a name for that, there is only a way to close it.
 pub struct Dialog {
-    pub window: gtk::Window,
+    app: Weak<App>,
+    /// The dark area around the dialog
+    pub scrim: gtk::Box,
     pub body: gtk::Box,
+    pub actions: gtk::Box,
     pub ok: gtk::Button,
+    /// Whoever this dialog belongs to is let go of when it closes
+    closed: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 impl Dialog {
-    pub fn new(app: &App, title: &str, ok: Option<&str>, (width, height): (i32, i32)) -> Self {
-        let window = gtk::Window::builder().transient_for(&app.window).modal(true).title(title).default_width(width).default_height(height).build();
-        let bar = gtk::HeaderBar::new();
-        let button = gtk::Button::builder().label(ok.unwrap_or("")).css_classes(["suggested-action"]).build();
+    pub fn new(app: &Rc<App>, title: &str, ok: Option<&str>, width: i32) -> Rc<Self> {
+        let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(16)
+            .accessible_role(gtk::AccessibleRole::Dialog).css_classes(["dialog"]).build();
+        body.update_property(&[gtk::accessible::Property::Label(title), gtk::accessible::Property::Modal(true)]);
+        body.append(&gtk::Label::builder().label(title).xalign(0.0).wrap(true).css_classes(["headline"]).build());
+        let scrim = gtk::Box::builder().css_classes(["scrim"]).build();
+        scrim.append(&centred(&body, width));
+        let actions = gtk::Box::builder().spacing(8).css_classes(["actions"]).build();
+        actions.append(&gtk::Box::builder().hexpand(true).build());
+        let button_ok = button("filled", None, ok.unwrap_or("Done"));
+        let me = Rc::new(Self { app: Rc::downgrade(app), scrim, body, actions, ok: button_ok, closed: RefCell::default() });
         if ok.is_some() {
-            let cancel = gtk::Button::with_label("Cancel");
-            cancel.connect_clicked(glib::clone!(#[weak] window, move |_| window.close()));
-            bar.set_show_title_buttons(false);
-            bar.pack_start(&cancel);
-            bar.pack_end(&button);
+            let cancel = button("text", None, "Cancel");
+            cancel.connect_clicked(glib::clone!(#[weak] me, move |_| me.close()));
+            me.actions.append(&cancel);
+        } else {
+            me.ok.connect_clicked(glib::clone!(#[weak] me, move |_| me.close()));
         }
-        window.set_titlebar(Some(&bar));
-        let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
-        window.set_child(Some(&body));
+        me.actions.append(&me.ok);
         let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(glib::clone!(#[weak] window, #[upgrade_or] glib::Propagation::Proceed, move |_, key, _, _| {
+        keys.connect_key_pressed(glib::clone!(#[weak] me, #[upgrade_or] glib::Propagation::Proceed, move |_, key, _, _| {
             if key == gdk::Key::Escape {
-                window.close();
+                me.close();
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
         }));
-        window.add_controller(keys);
-        Self { window, body, ok: button }
+        me.scrim.add_controller(keys);
+        me
+    }
+    pub fn add(&self, w: &impl IsA<gtk::Widget>) {
+        self.body.append(w);
+    }
+    /// Shows the dialog, with the keyboard on `first`
+    pub fn open(&self, first: Option<&gtk::Widget>, closed: impl FnOnce() + 'static) {
+        self.body.append(&self.actions);
+        self.closed.replace(Some(Box::new(closed)));
+        if let Some(app) = self.app.upgrade() {
+            app.lay_over(&self.scrim);
+            app.window.set_default_widget(Some(&self.ok));
+        }
+        if !first.is_some_and(WidgetExt::grab_focus) {
+            self.scrim.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+    pub fn is_open(&self) -> bool {
+        self.scrim.parent().is_some()
+    }
+    pub fn close(&self) {
+        if self.is_open() && let Some(app) = self.app.upgrade() {
+            app.window.set_default_widget(gtk::Widget::NONE);
+            app.lift(&self.scrim);
+            if let Some(closed) = self.closed.take() {
+                closed();
+            }
+        }
     }
 }
 pub fn help(text: &str) -> gtk::Label {
-    gtk::Label::builder().label(text).xalign(0.0).wrap(true).css_classes(["dim-label"]).build()
+    gtk::Label::builder().label(text).xalign(0.0).wrap(true).css_classes(["help"]).build()
 }
-pub fn list() -> (gtk::ListBox, gtk::ScrolledWindow) {
+/// A list that is as high as its lines, up to a share of the window
+pub fn list(app: &App, share: f64) -> (gtk::ListBox, gtk::ScrolledWindow) {
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-    let scroll = gtk::ScrolledWindow::builder().child(&list).has_frame(true).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    let highest = (f64::from(app.window.height()) * share) as i32;
+    let scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(highest.max(120))
+        .overlay_scrolling(false).overflow(gtk::Overflow::Hidden).css_classes(["list"]).build();
     (list, scroll)
 }
 pub fn row(inside: &impl IsA<gtk::Widget>) -> gtk::ListBoxRow {
@@ -57,7 +99,7 @@ pub fn row(inside: &impl IsA<gtk::Widget>) -> gtk::ListBoxRow {
 
 /// A list of values to tick, for "Save as preset" and "Copy from a photo" alike
 pub struct Chooser {
-    pub dialog: Dialog,
+    pub dialog: Rc<Dialog>,
     pub name: gtk::Entry,
     pub group: gtk::DropDown,
     pub ticks: Vec<(&'static str, gtk::CheckButton)>,
@@ -69,35 +111,40 @@ pub struct Chosen {
 }
 impl Chooser {
     /// `preset` holds the suggested name and group
-    fn open(app: &App, title: &str, hint: &str, ok: &str, values: Values, checked: impl Fn(&str) -> bool, preset: Option<(&str, &str)>) -> (Rc<Self>, oneshot::Receiver<Option<Chosen>>) {
-        let dialog = Dialog::new(app, title, Some(ok), (460, 480));
-        let name = gtk::Entry::builder().hexpand(true).placeholder_text("Name").activates_default(true).build();
-        name.update_property(&[gtk::accessible::Property::Label("Name")]);
-        let group = gtk::DropDown::from_strings(&GROUPS.each_ref().map(|g| g.label));
-        group.set_tooltip_text(Some("Where the preset belongs"));
+    fn open(app: &Rc<App>, title: &str, hint: &str, ok: &str, values: Values, checked: impl Fn(&str) -> bool, preset: Option<(&str, &str)>) -> (Rc<Self>, oneshot::Receiver<Option<Chosen>>) {
+        let dialog = Dialog::new(app, title, Some(ok), 520);
+        let name = gtk::Entry::builder().hexpand(true).activates_default(true).build();
+        let group = dropdown(&gtk::StringList::new(&GROUPS.each_ref().map(|g| g.label)), false);
+        group.set_hexpand(true);
         if let Some((guess, id)) = preset {
             name.set_text(guess);
             group.set_selected(GROUPS.iter().position(|g| g.id == id).unwrap_or(0) as u32);
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            line.append(&name);
-            line.append(&group);
-            dialog.body.append(&line);
+            let line = gtk::Grid::builder().column_spacing(12).column_homogeneous(true).build();
+            for (text, w, at, wide) in [("Name", name.upcast_ref::<gtk::Widget>(), 0, 5), ("Type", group.upcast_ref(), 5, 3)] {
+                let around = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                around.append(w);
+                let (field, label) = outlined(text, &around);
+                label.set_mnemonic_widget(Some(w));
+                field.set_css_classes(&["field", "float"]);
+                line.attach(&field, at, 0, wide, 1);
+            }
+            dialog.add(&line);
         }
-        dialog.body.append(&help(hint));
-        let (rows, scroll) = list();
+        dialog.add(&help(hint));
+        let (rows, scroll) = list(app, 0.44);
+        scroll.add_css_class("picklist");
         let mut ticks = Vec::new();
         for x in FIELDS.iter().filter(|x| values.contains_key(x.key)) {
-            let text = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            text.append(&gtk::Label::builder().label(x.label).xalign(0.0).width_chars(15).build());
+            let text = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+            text.append(&gtk::Label::builder().label(x.label).xalign(0.0).width_request(150).css_classes(["help"]).build());
             let value = shown(x.key, &values[x.key]).replace('\n', " ");
-            text.append(&gtk::Label::builder().label(&value).tooltip_text(&value).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
-            let tick = gtk::CheckButton::builder().child(&text).active(checked(x.key)).margin_start(8).margin_end(8).margin_top(4).margin_bottom(4).build();
+            text.append(&gtk::Label::builder().label(&value).tooltip_text(&value).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            let tick = gtk::CheckButton::builder().child(&text).active(checked(x.key)).build();
             tick.update_property(&[gtk::accessible::Property::Label(&format!("{}: {value}", x.label))]);
             rows.append(&row(&tick));
             ticks.push((x.key, tick));
         }
-        dialog.body.append(&scroll);
-        dialog.window.set_default_widget(Some(&dialog.ok));
+        dialog.add(&scroll);
         let c = Rc::new(Self { dialog, name, group, ticks });
 
         let needs_name = preset.is_some();
@@ -116,16 +163,11 @@ impl Chooser {
         c.dialog.ok.connect_clicked(glib::clone!(#[weak] c, #[strong] answer, move |_| {
             let picked = c.ticks.iter().filter(|(_, t)| t.is_active()).map(|(k, _)| (*k, values[k].clone())).collect();
             answer(Some(Chosen { name: c.name.text().trim().into(), group: GROUPS[c.group.selected() as usize].id.into(), fields: picked }));
-            c.dialog.window.close();
+            c.dialog.close();
         }));
-        // Holds on to the dialog until it is closed
-        let keep = RefCell::new(Some(c.clone()));
-        c.dialog.window.connect_close_request(move |_| {
-            answer(None);
-            keep.take();
-            glib::Propagation::Proceed
-        });
-        c.dialog.window.present();
+        let first: Option<&gtk::Widget> = if needs_name { Some(c.name.upcast_ref()) } else { c.ticks.first().map(|(_, t)| t.upcast_ref()) };
+        let keep = c.clone();
+        c.dialog.open(first, move || { answer(None); drop(keep) });
         (c, rx)
     }
 }
@@ -144,7 +186,7 @@ impl App {
             self.store_preset(c);
         }
     }
-    pub fn preset_dialog(&self, group: &'static str) -> Option<(Rc<Chooser>, oneshot::Receiver<Option<Chosen>>)> {
+    pub fn preset_dialog(self: &Rc<Self>, group: &'static str) -> Option<(Rc<Chooser>, oneshot::Receiver<Option<Chosen>>)> {
         let values = self.current_values();
         let in_group = |k: &str| field(k).is_some_and(|x| x.group == group);
         if !values.keys().any(|k| in_group(k)) {
@@ -189,7 +231,7 @@ impl App {
             self.fill(c.fields);
         }
     }
-    pub async fn copy_dialog(&self, path: PathBuf) -> Option<(Rc<Chooser>, oneshot::Receiver<Option<Chosen>>)> {
+    pub async fn copy_dialog(self: &Rc<Self>, path: PathBuf) -> Option<(Rc<Chooser>, oneshot::Receiver<Option<Chosen>>)> {
         let engine = self.engine.clone();
         let photo = gio::spawn_blocking(move || engine.read(&path)).await.ok()?;
         let name = photo.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -209,33 +251,37 @@ impl App {
 }
 
 pub struct Manager {
-    pub dialog: Dialog,
+    pub dialog: Rc<Dialog>,
     list: gtk::ListBox,
 }
 impl Manager {
     pub fn open(app: &Rc<App>) -> Rc<Self> {
-        let dialog = Dialog::new(app, "Edit presets", None, (520, 420));
-        dialog.body.append(&help("Change a name by typing over it. To change the values, save the preset again under the same name."));
-        let (list, scroll) = list();
-        list.set_placeholder(Some(&gtk::Label::builder().label("No presets yet.").margin_top(24).margin_bottom(24).build()));
-        dialog.body.append(&scroll);
+        let dialog = Dialog::new(app, "Edit presets", None, 520);
+        let (list, scroll) = list(app, 0.55);
+        list.set_placeholder(Some(&gtk::Label::builder().label("No presets yet.").xalign(0.0).css_classes(["blank"]).build()));
+        dialog.add(&scroll);
         let m = Rc::new(Self { dialog, list });
         m.fill(app);
-        m.dialog.window.present();
+        let keep = m.clone();
+        m.dialog.open(None, move || drop(keep));
         m
     }
     fn fill(self: &Rc<Self>, app: &Rc<App>) {
         self.list.remove_all();
         for p in app.presets.borrow().iter() {
-            let line = gtk::Box::builder().spacing(8).margin_top(6).margin_bottom(6).margin_start(8).margin_end(8).build();
-            let name = gtk::Entry::builder().text(&p.name).width_chars(18).build();
+            let line = gtk::Box::builder().spacing(12).css_classes(["manage"]).build();
+            let name = gtk::Entry::builder().text(&p.name).hexpand(true).width_chars(4).build();
             name.update_property(&[gtk::accessible::Property::Label("Preset name")]);
-            let what = p.fields.values().filter(|v| !v.is_empty()).cloned().collect::<Vec<_>>().join(", ").replace('\n', " ");
+            let around = gtk::Box::builder().width_request(170).css_classes(["box"]).build();
+            around.append(&name);
+            let field = gtk::Box::builder().css_classes(["field", "float"]).build();
+            field.append(&around);
+            let what = FIELDS.iter().filter_map(|x| p.fields.get(x.key)).filter(|v| !v.is_empty()).cloned().collect::<Vec<_>>().join(", ").replace('\n', " ");
             let what = if what.is_empty() { format!("Removes {}", plural(p.fields.len(), "value")) } else { what };
-            let delete = gtk::Button::builder().label("Delete").css_classes(["flat"]).build();
-            line.append(&gtk::Image::from_icon_name(group_icon(&p.group)));
-            line.append(&name);
-            line.append(&gtk::Label::builder().label(what).tooltip_text(describe(p)).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
+            let delete = button("text", None, "Delete");
+            line.append(&icon(group_icon(&p.group)));
+            line.append(&field);
+            line.append(&gtk::Label::builder().label(what).tooltip_text(describe(p)).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["help"]).build());
             line.append(&delete);
             self.list.append(&row(&line));
 
@@ -258,10 +304,11 @@ impl Manager {
 
             let id = p.id.clone();
             let m = Rc::downgrade(self);
+            // The first press only asks
             delete.connect_clicked(on!(app, |b| {
-                if b.label().as_deref() == Some("Delete") {
-                    b.set_label("Really delete?");
-                    b.add_css_class("destructive-action");
+                if !b.has_css_class("sure") {
+                    set_text(b, "Really delete?");
+                    b.add_css_class("sure");
                     return;
                 }
                 app.presets.borrow_mut().retain(|p| p.id != id);
@@ -272,10 +319,22 @@ impl Manager {
             }));
             let focus = gtk::EventControllerFocus::new();
             focus.connect_leave(glib::clone!(#[weak] delete, move |_| {
-                delete.set_label("Delete");
-                delete.remove_css_class("destructive-action");
+                set_text(&delete, "Delete");
+                delete.remove_css_class("sure");
             }));
             delete.add_controller(focus);
         }
+    }
+}
+
+impl App {
+    pub fn about(self: &Rc<Self>) {
+        let d = Dialog::new(self, "Retag", None, 420);
+        let logo = gtk::Image::builder().icon_name(super::APP_ID).pixel_size(72).halign(gtk::Align::Start).build();
+        d.body.insert_child_after(&logo, gtk::Widget::NONE);
+        d.add(&help(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
+        d.add(&help("Puts metadata back on exported photos. ExifTool does the reading and writing. Map and place names © OpenStreetMap contributors. Icons and font by Google."));
+        let keep = d.clone();
+        d.open(None, move || drop(keep));
     }
 }
