@@ -65,6 +65,27 @@ impl Drive {
         let texture = w.renderer().unwrap().render_texture(shot.to_node().unwrap(), None);
         texture.save_to_png(Path::new(&dir).join(format!("{name}.png"))).unwrap();
     }
+    /// The way a person makes the window smaller
+    #[cfg(windows)]
+    fn resize(&self, width: i32, height: i32) {
+        use gtk::glib::translate::ToGlibPtr;
+        use std::ffi::c_void;
+        unsafe extern "C" {
+            fn gdk_win32_surface_get_handle(surface: *mut c_void) -> *mut c_void;
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SetWindowPos(window: *mut c_void, after: *mut c_void, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+        }
+        const ONLY_SIZE: u32 = 0x2 | 0x4 | 0x10;
+        let (surface, scale) = (self.app.window.surface().unwrap(), self.app.window.scale_factor());
+        let surface: *mut gdk::ffi::GdkSurface = surface.to_glib_none().0;
+        unsafe { SetWindowPos(gdk_win32_surface_get_handle(surface.cast()), std::ptr::null_mut(), 0, 0, width * scale, height * scale, ONLY_SIZE) };
+    }
+    #[cfg(not(windows))]
+    fn resize(&self, width: i32, height: i32) {
+        self.app.window.set_default_size(width, height);
+    }
     /// Sends a key to whatever listens for it on this widget
     fn press(&self, w: &impl IsA<gtk::Widget>, key: gdk::Key) {
         let all = w.observe_controllers();
@@ -286,14 +307,14 @@ async fn story(d: Drive) {
     // Narrower than the parts need side by side
     let full = app.window.default_size();
     for (width, height) in [(1000, 600), (640, 700)] {
-        app.window.set_default_size(width, height);
+        d.resize(width, height);
         d.until(&format!("the window to shrink to {width}, not {}", app.window.width()), || app.window.width() <= width && app.window.width() > width - 40).await;
         glib::timeout_future(Duration::from_millis(100)).await;
         let b = app.write.compute_bounds(&app.window).unwrap();
         assert!(b.x() > 0.0 && b.x() + b.width() <= app.window.width() as f32 && b.y() + b.height() <= app.window.height() as f32, "the button to write is in sight at {width} x {height}: {b:?}");
         d.shot(&format!("17-width-{width}")).await;
     }
-    app.window.set_default_size(full.0, full.1);
+    d.resize(full.0, full.1);
     app.select_none.emit_clicked();
 
     // Off the list, but not off the disk

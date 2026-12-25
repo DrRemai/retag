@@ -4,6 +4,7 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::cell::Cell;
 use std::fs;
+use std::path::Path;
 use std::rc::Rc;
 
 /// Setting, icon and description
@@ -50,7 +51,12 @@ impl Theme {
         // The person's own rules, taken up as soon as the file is saved
         let own = gtk::CssProvider::new();
         gtk::style_context_add_provider_for_display(&display, &own, LOOK + 1);
-        let file = gio::File::for_path(glib::user_config_dir().join("retag/style.css"));
+        let folder = glib::user_config_dir().join("retag");
+        if cfg!(windows) {
+            // Where changes can only be noticed in a folder that exists
+            let _ = fs::create_dir_all(&folder);
+        }
+        let file = gio::File::for_path(folder.join("style.css"));
         let load = glib::clone!(#[strong] own, #[strong] file, move || own.load_from_string(&file.path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default()));
         load();
         if let Ok(watch) = file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
@@ -65,6 +71,10 @@ impl Theme {
             if settings.find_property(name).is_some() {
                 settings.connect_notify_local(Some(name), glib::clone!(#[weak] me, move |_, _| me.show()));
             }
+        }
+        if cfg!(windows) {
+            // GTK does not pass on the choice made in the settings of Windows, so it is looked up whenever the window comes to the front
+            window.connect_is_active_notify(glib::clone!(#[weak] me, move |_| me.show()));
         }
         me.show();
         me
@@ -89,6 +99,21 @@ impl Theme {
     }
 }
 
+#[cfg(windows)]
+fn system_is_dark(_: &gtk::Settings) -> bool {
+    use std::ffi::{CStr, c_char, c_void};
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueA(key: *mut c_void, path: *const c_char, name: *const c_char, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+    }
+    const PATH: &CStr = c"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    const CURRENT_USER: usize = 0x8000_0001u32 as i32 as usize;
+    const ONLY_NUMBERS: u32 = 0x10;
+    let (mut light, mut size) = (1u32, 4u32);
+    let found = unsafe { RegGetValueA(CURRENT_USER as *mut c_void, PATH.as_ptr(), c"AppsUseLightTheme".as_ptr(), ONLY_NUMBERS, std::ptr::null_mut(), (&raw mut light).cast(), &raw mut size) };
+    found == 0 && light == 0
+}
+#[cfg(not(windows))]
 fn system_is_dark(settings: &gtk::Settings) -> bool {
     // GTK knows what the desktop prefers since 4.20. Before that, dark desktops choose a dark theme.
     if settings.find_property("gtk-interface-color-scheme").is_some() {
@@ -102,15 +127,8 @@ fn system_is_dark(settings: &gtk::Settings) -> bool {
     settings.property::<bool>("gtk-application-prefer-dark-theme") || settings.gtk_theme_name().is_some_and(|n| n.to_lowercase().contains("dark"))
 }
 
-/// The font travels inside the program. Fontconfig only takes files, so it is unpacked once.
-#[cfg(target_os = "linux")]
+/// The font travels inside the program. It can only be taken from files, so it is unpacked once.
 fn add_fonts() {
-    use std::ffi::{CString, c_char, c_int, c_void};
-    use std::os::unix::ffi::OsStrExt;
-    #[link(name = "fontconfig")]
-    unsafe extern "C" {
-        fn FcConfigAppFontAddFile(config: *mut c_void, file: *const c_char) -> c_int;
-    }
     let folder = glib::user_cache_dir().join("retag");
     let fonts: [(&str, &[u8]); 2] = [
         ("roboto-flex-latin.ttf", include_bytes!("../../data/fonts/roboto-flex-latin.ttf")),
@@ -124,10 +142,25 @@ fn add_fonts() {
             let _ = fs::create_dir_all(&folder).and_then(|()| fs::write(&part, bytes)).and_then(|()| fs::rename(&part, &path));
         }
         // Without it the text appears in the font of the system
-        if let Ok(file) = CString::new(path.as_os_str().as_bytes()) {
-            unsafe { FcConfigAppFontAddFile(std::ptr::null_mut(), file.as_ptr()) };
-        }
+        add_font(&path);
+    }
+}
+#[cfg(target_os = "linux")]
+fn add_font(file: &Path) {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    #[link(name = "fontconfig")]
+    unsafe extern "C" {
+        fn FcConfigAppFontAddFile(config: *mut c_void, file: *const c_char) -> c_int;
+    }
+    if let Ok(file) = CString::new(file.as_os_str().as_bytes()) {
+        unsafe { FcConfigAppFontAddFile(std::ptr::null_mut(), file.as_ptr()) };
     }
 }
 #[cfg(not(target_os = "linux"))]
-fn add_fonts() {}
+fn add_font(file: &Path) {
+    use pango::prelude::*;
+    if let Some(fonts) = gtk::Label::new(None).pango_context().font_map() {
+        let _ = fonts.add_font_file(file);
+    }
+}

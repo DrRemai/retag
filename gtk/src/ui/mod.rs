@@ -196,7 +196,11 @@ fn refuse(gtk_app: &gtk::Application, why: &str) {
 
 impl App {
     pub fn open(gtk_app: &gtk::Application, data: &Path) -> Result<Rc<Self>, String> {
-        let program = exiftool::find().ok_or("ExifTool, which reads and writes the metadata, was not found. Install the package perl-image-exiftool (Arch) or libimage-exiftool-perl (Debian, Ubuntu) and start Retag again.")?;
+        let program = exiftool::find().ok_or(if cfg!(windows) {
+            "ExifTool, which reads and writes the metadata, was not found. It belongs in the folder “exiftool” next to retag.exe. Unpack the whole download again and start Retag from there."
+        } else {
+            "ExifTool, which reads and writes the metadata, was not found. Install the package perl-image-exiftool (Arch) or libimage-exiftool-perl (Debian, Ubuntu) and start Retag again."
+        })?;
         let store = Store::new(data).map_err(|e| format!("Presets and settings cannot be saved in {}: {e}", data.display()))?;
         let engine = Arc::new(Engine::new(data, program));
         engine.tool.version()?;

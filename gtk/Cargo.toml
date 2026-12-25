@@ -18,6 +18,10 @@ futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
+# Fontconfig, which Linux uses, needs no newer Pango for a font of one's own. Ubuntu 24.04 does not have it yet.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+pango = { version = "0.22", features = ["v1_56"] }
+
 # Drives the real window, which GTK only allows on the main thread
 [[test]]
 name = "window"

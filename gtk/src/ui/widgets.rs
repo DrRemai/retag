@@ -99,6 +99,29 @@ mod imp {
     pub struct Frame {
         pub texture: RefCell<Option<gdk::Texture>>,
         pub size: Cell<i32>,
+        /// The picture as it was last drawn without a graphics card, and what it was made from
+        ready: RefCell<Option<(gdk::Texture, (f32, f32, f64), gdk::Texture)>>,
+    }
+    impl Frame {
+        /// Without a graphics card, shrinking the pictures takes most of the time of every frame. So each is shrunk once and kept.
+        fn shrunk(&self, renderer: &gsk::Renderer, from: &gdk::Texture, w: f32, h: f32, scale: f64) -> gdk::Texture {
+            let mut ready = self.ready.borrow_mut();
+            if let Some((made_from, size, t)) = ready.as_ref() && made_from == from && *size == (w, h, scale) {
+                return t.clone();
+            }
+            let s = gtk::Snapshot::new();
+            s.scale(scale as f32, scale as f32);
+            Self::draw(&s, from, &graphene::Rect::new(0.0, 0.0, w, h));
+            let area = graphene::Rect::new(0.0, 0.0, (w * scale as f32).round(), (h * scale as f32).round());
+            let t = s.to_node().map_or_else(|| from.clone(), |node| renderer.render_texture(node, Some(&area)));
+            *ready = Some((from.clone(), (w, h, scale), t.clone()));
+            t
+        }
+        fn draw(snapshot: &gtk::Snapshot, t: &gdk::Texture, area: &graphene::Rect) {
+            snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(*area, 8.0));
+            snapshot.append_scaled_texture(t, gsk::ScalingFilter::Trilinear, area);
+            snapshot.pop();
+        }
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Frame {
@@ -123,9 +146,11 @@ mod imp {
             let scale = (width / t.width() as f32).min(height / t.height() as f32);
             let (w, h) = ((t.width() as f32 * scale).round(), (t.height() as f32 * scale).round());
             let area = graphene::Rect::new(((width - w) / 2.0).round(), ((height - h) / 2.0).round(), w, h);
-            snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(area, 8.0));
-            snapshot.append_scaled_texture(t, gsk::ScalingFilter::Trilinear, &area);
-            snapshot.pop();
+            let native = self.obj().native();
+            match native.as_ref().and_then(|n| Some((n.renderer()?, n.surface()?.scale()))) {
+                Some((renderer, scale)) if renderer.is::<gsk::CairoRenderer>() => snapshot.append_texture(&self.shrunk(&renderer, t, w, h, scale), &area),
+                _ => Self::draw(snapshot, t, &area),
+            }
         }
     }
 

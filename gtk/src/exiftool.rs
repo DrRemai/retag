@@ -69,7 +69,10 @@ fn collect(from: &Receiver<Vec<u8>>, marker: &str, deadline: Instant) -> Option<
 
 impl Process {
     fn start(program: &Path, home: &Path) -> std::io::Result<Self> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+        let mut child = command
             .current_dir(home)
             .args(["-stay_open", "True", "-@", "-"])
             // Perl complains about languages that are not installed, and those complaints would look like problems with a photo
@@ -205,13 +208,14 @@ impl ExifTool {
     }
 }
 
-/// Arch keeps ExifTool in a folder that apps started from a menu do not always know about
+/// On Windows it comes with the app. Arch keeps it in a folder that apps started from a menu do not always know about.
 pub fn find() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("RETAG_EXIFTOOL") {
         return Some(p.into());
     }
     let name = if cfg!(windows) { "exiftool.exe" } else { "exiftool" };
+    let own = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("exiftool"))).filter(|_| cfg!(windows));
     let known = ["/usr/bin/vendor_perl", "/usr/bin", "/usr/local/bin"].map(PathBuf::from);
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).chain(known).map(|d| d.join(name)).find(|p| p.is_file())
+    own.into_iter().chain(std::env::split_paths(&path)).chain(known).map(|d| d.join(name)).find(|p| p.is_file())
 }

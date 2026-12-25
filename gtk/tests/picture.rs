@@ -2,8 +2,9 @@
 use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk::glib::Bytes;
 use gtk::prelude::*;
-use retag::engine::Engine;
+use retag::engine::{Engine, Job, is_writable};
 use retag::exiftool::{self, path_arg};
+use retag::fields::Values;
 use retag::picture::{Pixels, load, turn_of};
 use std::path::Path;
 
@@ -88,5 +89,34 @@ fn photos_and_previews_are_upright() {
     }
     assert_eq!(turn_of(&[]), None);
     assert!(load(&engine, &dir.join("missing.jpg"), false, 1, 100, false).is_none());
+    // Windows keeps the folder as long as ExifTool runs in it
+    drop(engine);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// RETAG_PICTURES=<folder> tries photos of your own, in any format. They are copied first.
+#[test]
+fn own_pictures_show_and_keep_their_values() {
+    let Some(pictures) = std::env::var_os("RETAG_PICTURES") else {
+        return println!("Skipped: RETAG_PICTURES is not set");
+    };
+    let dir = std::env::temp_dir().join(format!("retag-own-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = Engine::new(&dir.join("data"), exiftool::find().expect("ExifTool is installed"));
+    for from in engine.expand(&[pictures.into()]).into_iter().filter(|p| is_writable(p)) {
+        let file = dir.join(from.file_name().unwrap());
+        std::fs::copy(&from, &file).unwrap();
+        let size = |when: &str| load(&engine, &file, false, 1, 400, false).map(|p| (p.width, p.height)).unwrap_or_else(|| panic!("{file:?} shows {when}"));
+        let (before, had) = (size("before"), engine.read(&file).values);
+        let new: Values = [("make", "SONY"), ("lensModel", "FE 35mm F1.8"), ("exposureTime", "1/250"), ("date", "2024-05-01T10:20:30"), ("gps", "46.90000, 17.89000"), ("city", "Győr"), ("keywords", "ősz, táj"), ("artist", "Teszt Elek")].map(|(k, v)| (k, v.to_string())).into();
+        let done = engine.apply(&[Job { path: file.clone(), edits: new.clone(), ..Job::default() }]).unwrap().remove(0);
+        assert_eq!(done.error, None, "{file:?}");
+        let mut want = had;
+        want.extend(new);
+        assert_eq!(done.photo.unwrap().values, want, "{file:?}");
+        assert_eq!(size("after"), before, "{file:?}");
+        println!("{:?} {before:?}", file.file_name().unwrap());
+    }
+    drop(engine);
     std::fs::remove_dir_all(&dir).unwrap();
 }
