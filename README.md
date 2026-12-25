@@ -61,3 +61,11 @@ To include real RAW files in the tests, put some in a folder and set `RETAG_SAMP
 ## Built with
 
 [ExifTool](https://exiftool.org) by Phil Harvey through [exiftool-vendored](https://github.com/photostructure/exiftool-vendored.js), [Electron](https://www.electronjs.org), [Leaflet](https://leafletjs.com), [OpenStreetMap](https://www.openstreetmap.org/copyright), and [Material Symbols](https://fonts.google.com/icons) and Roboto Flex by Google. The photos in the screenshots are public-domain samples from raw.pixls.us.
+
+## Licence
+
+Copyright © 2026 DrRemai
+
+Retag is free software. You may use, change and share it under the terms of the [GNU General Public License](LICENSE), version 3 or any later version. If you pass on a changed version, its source must stay open under the same licence. It comes without any warranty.
+
+The parts it is built with keep their own licences, including the icons (Apache 2.0) and the font (SIL Open Font License).
