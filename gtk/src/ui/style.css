@@ -1,0 +1,204 @@
+/* Material 3. Colours are the names in light.css and dark.css, sizes in pt follow the text size of the system.
+   Everything starts from nothing, so a GTK theme cannot mix its own look in. */
+.retag * { all: unset; }
+.retag { background-color: @retag_surface_container; color: @retag_on_surface; caret-color: @retag_primary; font-family: "Roboto Flex", "Roboto", sans-serif; font-size: 10.5pt; line-height: 15pt; font-weight: 400; letter-spacing: 0.015em; -gtk-icon-size: 20px; }
+window.retag.csd { border-radius: 14px; box-shadow: 0 2px 8px 2px alpha(black, 0.16), 0 0 0 1px alpha(black, 0.12); }
+window.retag.csd.maximized, window.retag.csd.fullscreen, window.retag.csd.tiled, window.retag.solid-csd { border-radius: 0; box-shadow: none; margin: 0; padding: 0; }
+/* GTK also marks everything around the focused part as focus-visible, so both are needed */
+.retag *:focus:focus-visible { outline: 3px solid @retag_tertiary; outline-offset: 2px; }
+.retag entry:focus:focus-visible, .retag text:focus:focus-visible, .retag textview:focus:focus-visible { outline: none; }
+.retag selection { background-color: alpha(@retag_primary, 0.3); }
+.retag placeholder, .retag .placeholder { color: @retag_on_surface_variant; }
+.retag cursor-handle { min-width: 20px; min-height: 20px; border-radius: 10px; background-color: @retag_primary; }
+.retag rubberband { border: 1px solid @retag_primary; border-radius: 4px; background-color: alpha(@retag_primary, 0.16); }
+.retag .h1 { font-size: 21pt; line-height: 27pt; }
+.retag .h2 { font-size: 16.5pt; line-height: 21pt; }
+.retag .help { color: @retag_on_surface_variant; }
+/* Pango gives a text with letter spacing a hair less room than it needs, so where nothing is left over the last word would be cut or wrapped */
+.retag .count, .retag .chip label, .retag dropdown label, .retag .field-name, .retag .snackbar label, .retag .empty label { letter-spacing: 0; }
+
+/* Buttons, 40 high. Pointing at one and pressing it lays a little of its text colour over it. */
+.retag button, .retag modelbutton, .retag child { transition: background-image 150ms, background-color 150ms, box-shadow 150ms; }
+.retag .btn, .retag .btn > button { border-radius: 20px; font-weight: 500; }
+.retag button.btn, .retag .btn > button { min-height: 40px; padding: 0 24px; }
+.retag button.btn.with-icon { padding-left: 16px; }
+.retag .btn.with-icon > button { padding: 0 8px 0 16px; }
+.retag button.btn.text { padding: 0 12px; color: @retag_primary; }
+.retag .filled, .retag .filled > button { background-color: @retag_primary; color: @retag_on_primary; }
+.retag .tonal { background-color: @retag_secondary_container; color: @retag_on_secondary_container; }
+.retag .btn:disabled { background-color: alpha(@retag_on_surface, 0.1); color: alpha(@retag_on_surface, 0.45); }
+.retag button.btn.text:disabled { background-color: transparent; color: alpha(@retag_on_surface, 0.45); }
+.retag .iconbtn { min-width: 40px; min-height: 40px; border-radius: 20px; color: @retag_on_surface_variant; -gtk-icon-size: 24px; }
+.retag .iconbtn:disabled { opacity: 0.38; }
+.retag button:hover:not(:disabled), .retag modelbutton:hover, .retag .photos > child:hover { background-image: image(alpha(currentColor, 0.08)); }
+.retag button:active:not(:disabled), .retag modelbutton:active { background-image: image(alpha(currentColor, 0.12)); }
+
+/* Menus and dropdown lists */
+.retag popover { color: @retag_on_surface; font-size: 10.5pt; font-weight: 400; }
+.retag popover > contents { margin: 4px 0; padding: 8px 0; border-radius: 8px; background-color: @retag_surface_container_high; box-shadow: 0 1px 2px alpha(black, 0.3), 0 3px 8px 2px alpha(black, 0.16); }
+.retag .dialog popover > contents { background-color: @retag_surface_container_highest; }
+.retag .menu-items { min-width: 200px; }
+.retag .menu-items > button { min-height: 48px; padding: 0 16px 0 12px; -gtk-icon-size: 24px; }
+.retag .menu-items image { color: @retag_on_surface_variant; }
+.retag popover button:focus:focus-visible, .retag row:focus:focus-visible, .retag modelbutton:focus:focus-visible { outline: 2px solid @retag_primary; outline-offset: -2px; border-radius: 4px; }
+.retag modelbutton { min-height: 40px; min-width: 150px; padding: 0 16px; }
+.retag modelbutton:disabled { color: alpha(@retag_on_surface, 0.38); }
+.retag modelbutton accelerator { margin-left: 24px; color: @retag_on_surface_variant; }
+.retag popover separator { min-height: 1px; margin: 8px 0; background-color: @retag_outline_variant; }
+.retag dropdown > button > box { border-spacing: 8px; }
+.retag dropdown arrow { min-width: 24px; min-height: 24px; margin: 0 -6px; color: @retag_on_surface_variant; -gtk-icon-size: 24px; -gtk-icon-source: -gtk-icontheme("retag-arrow-drop-down-symbolic"); transition: transform 200ms cubic-bezier(0.2, 0, 0, 1); }
+.retag dropdown > button:checked arrow { transform: rotate(180deg); }
+.retag dropdown popover row { min-height: 40px; padding: 0 16px 0 12px; font-size: 10.5pt; font-weight: 400; }
+.retag dropdown popover row image { color: @retag_primary; opacity: 0; -gtk-icon-size: 18px; }
+.retag dropdown popover row:selected { background-color: @retag_secondary_container; color: @retag_on_secondary_container; }
+.retag dropdown popover row:selected image { opacity: 1; }
+.retag dropdown popover row:hover:not(:selected) { background-color: alpha(@retag_on_surface, 0.08); }
+.retag tooltip { padding: 4px 8px; border: none; border-radius: 4px; background-color: @retag_inverse_surface; background-image: none; color: @retag_inverse_on_surface; box-shadow: none; font-family: "Roboto Flex", "Roboto", sans-serif; font-size: 9pt; }
+.retag tooltip label { color: inherit; }
+
+/* Scrollbars: thin, and thicker under the pointer */
+.retag scrollbar trough { min-width: 12px; min-height: 40px; margin: 8px 0; }
+.retag scrollbar slider { min-width: 4px; min-height: 40px; margin: 0 4px; border-radius: 4px; background-color: @retag_outline_variant; }
+.retag scrollbar slider:hover, .retag scrollbar slider:active { min-width: 8px; margin: 0 2px; background-color: @retag_outline; }
+
+/* Top of the window */
+.retag .topbar { min-height: 72px; padding: 0 16px 0 20px; }
+.retag .brand > button { margin: 0 -10px 0 -4px; padding: 4px 10px 4px 4px; border-radius: 12px; }
+.retag .wordmark { font-size: 16.5pt; font-weight: 600; }
+.retag windowcontrols { border-spacing: 4px; }
+.retag windowcontrols > button { min-width: 32px; min-height: 32px; border-radius: 16px; color: @retag_on_surface_variant; -gtk-icon-size: 16px; }
+.retag .progress > trough { min-height: 4px; background-color: @retag_secondary_container; }
+.retag .progress > trough > progress { min-height: 4px; border-radius: 0 2px 2px 0; background-color: @retag_primary; }
+.retag .pane { border-radius: 24px; background-color: @retag_surface; }
+
+/* Photos */
+.retag .selectbar { padding: 12px 16px 4px 24px; }
+.retag .count { font-size: 12pt; line-height: 18pt; font-weight: 500; }
+.retag .pick > image { margin-left: 8px; color: @retag_primary; -gtk-icon-size: 18px; }
+.retag .pick > dropdown > button { min-height: 32px; padding: 0 12px 0 34px; border-radius: 8px; box-shadow: inset 0 0 0 1px @retag_outline_variant; color: @retag_on_surface_variant; font-weight: 500; }
+.retag .pick.on > dropdown > button { background-color: @retag_secondary_container; color: @retag_on_secondary_container; box-shadow: none; }
+.retag .size { color: @retag_on_surface_variant; }
+.retag scale { min-height: 24px; border-radius: 12px; }
+.retag scale > trough { min-height: 4px; border-radius: 2px; background-color: @retag_secondary_container; }
+.retag scale > trough > highlight { min-width: 4px; min-height: 4px; border-radius: 2px; background-color: @retag_primary; }
+.retag scale > trough > slider { min-width: 16px; min-height: 16px; margin: -6px 0; border-radius: 8px; background-color: @retag_primary; transition: box-shadow 150ms; }
+.retag scale:hover > trough > slider { box-shadow: 0 0 0 6px alpha(@retag_primary, 0.12); }
+.retag .photos { padding: 4px 12px; }
+.retag .photos > child { margin: 4px; padding: 8px 8px 12px; border-radius: 16px; }
+.retag .photos > child:selected { background-color: @retag_secondary_container; color: @retag_on_secondary_container; }
+.retag .photos .tick { min-width: 24px; min-height: 24px; margin: 4px; border-radius: 12px; background-color: @retag_primary; color: @retag_on_primary; -gtk-icon-size: 18px; transform: scale(0); transition: transform 200ms cubic-bezier(0.2, 0, 0, 1); }
+.retag .photos > child:selected .tick { transform: none; }
+.retag .photos .zoom { min-width: 32px; min-height: 32px; background-color: @retag_surface_container_high; color: @retag_on_surface; -gtk-icon-size: 20px; opacity: 0; transition: opacity 150ms; }
+.retag .photos > child:hover .zoom { opacity: 1; }
+/* The list asks for the least height, which does not count the line height */
+.retag .photos .name { min-height: 15pt; margin: 10px 4px 0; font-weight: 500; }
+.retag .photos .sub { min-height: 12pt; margin: 2px 4px 0; border-spacing: 4px; font-size: 9pt; line-height: 12pt; color: @retag_on_surface_variant; -gtk-icon-size: 16px; }
+.retag .photos > child:selected .sub { color: inherit; }
+.retag .photos .sub image { color: @retag_primary; }
+.retag .photos .note { margin-top: 8px; padding: 6px 8px; border-spacing: 6px; border-radius: 8px; background-color: @retag_error_container; color: @retag_on_error_container; font-size: 9pt; line-height: 12pt; -gtk-icon-size: 16px; }
+.retag .empty { padding: 24px; }
+.retag .empty .help { font-size: 12pt; line-height: 18pt; }
+.retag .art { min-width: 128px; min-height: 128px; margin-bottom: 12px; border-radius: 40px; background-color: @retag_primary_container; color: @retag_on_primary_container; -gtk-icon-size: 56px; transition: border-radius 300ms cubic-bezier(0.2, 0, 0, 1), transform 300ms cubic-bezier(0.2, 0, 0, 1); }
+.retag .dropping { box-shadow: inset 0 0 0 3px @retag_primary; }
+.retag .dropping .art { border-radius: 64px; transform: scale(1.08); }
+.retag .snackbar { min-height: 40px; margin: 32px; padding: 4px 8px 4px 16px; border-radius: 4px; background-color: @retag_inverse_surface; color: @retag_inverse_on_surface; box-shadow: 0 3px 8px alpha(black, 0.3); }
+.retag .snackbar button.btn { color: @retag_inverse_primary; }
+.retag .snackbar.bad { background-color: @retag_error_container; color: @retag_on_error_container; }
+
+/* Values */
+/* Otherwise the bar alone would be higher than one line of presets */
+.retag .presets scrollbar trough, .retag .presets scrollbar slider { min-height: 16px; }
+.retag .presets { padding: 12px 12px 16px 24px; }
+.retag .chip { min-height: 32px; padding: 0 16px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px @retag_outline_variant; color: @retag_on_surface_variant; font-weight: 500; -gtk-icon-size: 18px; }
+.retag .chip image { color: @retag_primary; }
+.retag .chip:checked { background-color: @retag_secondary_container; color: @retag_on_secondary_container; box-shadow: none; }
+.retag .form { border-top: 1px solid @retag_outline_variant; }
+.retag .groups { padding: 0 12px 12px; }
+.retag .group-head { min-height: 48px; margin-top: 4px; padding: 8px 12px; border-radius: 16px; -gtk-icon-size: 24px; }
+.retag .group-head image { color: @retag_on_surface_variant; }
+.retag .group-head .title { font-size: 12pt; line-height: 18pt; }
+.retag .group-head .summary { color: @retag_on_surface_variant; }
+.retag .changed .summary { color: @retag_primary; font-weight: 500; }
+.retag .wrong .summary { color: @retag_error; }
+.retag .badge { min-width: 8px; min-height: 16px; padding: 0 4px; border-radius: 8px; background-color: @retag_primary; color: @retag_on_primary; font-size: 8.25pt; line-height: 12pt; font-weight: 500; }
+.retag .group-head .chevron { transition: transform 250ms cubic-bezier(0.2, 0, 0, 1); }
+.retag .open .chevron { transform: rotate(180deg); }
+.retag .fields { padding: 4px 12px; }
+.retag .group-actions { padding: 4px 8px 12px 12px; }
+.retag .commit { padding: 12px 16px 16px 24px; border-top: 1px solid @retag_outline_variant; }
+
+/* Fields with an outline, 48 high. The name sits inside while the field is empty and moves up onto the outline otherwise. */
+.retag .box { min-height: 48px; margin-top: 8px; border-radius: 4px; box-shadow: inset 0 0 0 1px @retag_outline; }
+.retag .box:hover { box-shadow: inset 0 0 0 1px @retag_on_surface; }
+.retag .field:focus-within .box, .retag .field.edited .box { box-shadow: inset 0 0 0 2px @retag_primary; }
+.retag .field.invalid .box { box-shadow: inset 0 0 0 2px @retag_error; }
+.retag .box entry { min-height: 48px; padding: 0 12px 0 16px; font-size: 12pt; }
+.retag .box textview { font-size: 12pt; }
+.retag .box .placeholder { margin: 14px 0 0 16px; font-size: 12pt; }
+.retag .field:not(.float):not(:focus-within) placeholder, .retag .field:not(.float):not(:focus-within) .placeholder { opacity: 0; }
+.retag .field-name { margin: 20px 12px 0; padding: 0 4px; font-size: 12pt; line-height: 18pt; color: @retag_on_surface_variant; background-color: @retag_surface; transition: margin 150ms cubic-bezier(0.2, 0, 0, 1), font-size 150ms cubic-bezier(0.2, 0, 0, 1); }
+.retag .field.float .field-name, .retag .field:focus-within .field-name { margin-top: 0; font-size: 9pt; line-height: 12pt; }
+.retag .field:focus-within .field-name, .retag .field.edited .field-name { color: @retag_primary; }
+.retag .field.invalid .field-name, .retag .field.invalid .msg { color: @retag_error; }
+.retag .box .iconbtn, .retag .box .pick-day > button { min-width: 36px; min-height: 36px; margin-right: 6px; border-radius: 20px; color: @retag_on_surface_variant; -gtk-icon-size: 20px; }
+.retag .box .iconbtn { opacity: 0; transition: opacity 150ms; }
+.retag .field:hover .iconbtn, .retag .field:focus-within .iconbtn, .retag .field.edited .iconbtn { opacity: 1; }
+.retag .field.edited .iconbtn { color: @retag_primary; }
+.retag .msg { padding: 4px 16px 0; font-size: 9pt; line-height: 12pt; color: @retag_on_surface_variant; }
+.retag .box dropdown > button { min-height: 48px; padding: 0 12px 0 16px; font-size: 12pt; }
+.retag calendar { margin: 8px 16px; }
+.retag calendar > header { padding: 4px 0; }
+.retag calendar > header > button { min-width: 32px; min-height: 32px; border-radius: 16px; -gtk-icon-size: 16px; }
+.retag calendar > grid > label { min-width: 36px; min-height: 36px; border-radius: 18px; }
+.retag calendar > grid > label.day-name, .retag calendar > grid > label.other-month { color: alpha(@retag_on_surface, 0.45); }
+.retag calendar > grid > label.day-number:hover { background-color: alpha(@retag_on_surface, 0.08); }
+.retag calendar > grid > label.today { box-shadow: inset 0 0 0 1px @retag_primary; color: @retag_primary; }
+.retag calendar > grid > label.day-number:selected { background-color: @retag_primary; color: @retag_on_primary; }
+
+/* Dialogs, laid over the window */
+.retag .scrim { padding: 24px; background-color: alpha(black, 0.4); }
+.retag .dialog { padding: 24px; border-radius: 28px; background-color: @retag_surface_container_high; }
+.retag .dialog .headline { font-size: 18pt; line-height: 24pt; }
+.retag .dialog .field-name { background-color: @retag_surface_container_high; }
+.retag .dialog .actions { padding-top: 8px; }
+.retag .list { border-radius: 16px; background-color: @retag_surface; }
+.retag .list list { padding: 8px 0; }
+.retag .list .blank { padding: 8px 16px; color: @retag_on_surface_variant; }
+.retag .picklist checkbutton { min-height: 40px; padding: 0 16px; border-spacing: 16px; }
+.retag .picklist checkbutton:hover { background-color: alpha(@retag_on_surface, 0.08); }
+.retag checkbutton:focus:focus-visible { outline-offset: -3px; border-radius: 8px; }
+.retag checkbutton { min-height: 32px; border-spacing: 12px; }
+.retag check, .retag radio { min-width: 16px; min-height: 16px; border: 1px solid @retag_outline; border-radius: 3px; color: @retag_on_primary; background-color: @retag_surface; -gtk-icon-size: 16px; }
+.retag radio { border-radius: 9px; }
+.retag check:checked { border-color: @retag_primary; background-color: @retag_primary; -gtk-icon-source: -gtk-icontheme("retag-check-symbolic"); }
+.retag radio:checked { border-color: @retag_primary; background-image: radial-gradient(circle, @retag_primary 5px, transparent 5.5px); }
+.retag .manage { padding: 0 4px 0 20px; -gtk-icon-size: 20px; }
+.retag .manage > image { color: @retag_on_surface_variant; }
+.retag .manage .box { min-height: 40px; margin: 4px 0; }
+.retag .manage .box entry { min-height: 40px; font-size: 10.5pt; }
+.retag .manage button.btn { color: @retag_error; }
+.retag .search { min-height: 56px; padding: 0 8px 0 20px; border-radius: 28px; background-color: @retag_surface; font-size: 12pt; -gtk-icon-size: 24px; }
+.retag .search:focus-within { box-shadow: inset 0 0 0 2px @retag_primary; }
+.retag .search > image { color: @retag_on_surface_variant; }
+.retag .search button.btn { font-size: 10.5pt; }
+.retag .results button { min-height: 36px; padding: 0 20px; }
+.retag .results button:focus:focus-visible { outline-offset: -3px; }
+.retag .match { min-height: 48px; padding: 0 8px 0 16px; }
+.retag .match dropdown > button { min-height: 40px; padding: 0 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px @retag_outline; }
+.retag .match .none { color: @retag_error; }
+.retag .legend { margin-bottom: 4px; font-weight: 500; }
+.retag .map { border-radius: 16px; background-color: @retag_surface_container_highest; }
+/* The map is light in the dark look too, so what lies on it is as well */
+.retag .map-zoom { margin: 10px; border: 2px solid alpha(black, 0.2); border-radius: 4px; background-clip: padding-box; background-color: white; }
+.retag .map-zoom button { min-width: 30px; min-height: 30px; color: black; font-size: 16.5pt; font-weight: 700; }
+.retag .map-zoom button:first-child { border-bottom: 1px solid #cccccc; }
+.retag .map-license { padding: 0 5px; background-color: alpha(white, 0.8); color: #333333; }
+.retag .pin { min-width: 14px; min-height: 14px; border: 3px solid white; border-radius: 10px; background-color: @retag_tertiary; box-shadow: 0 1px 5px alpha(black, 0.6); }
+
+/* Large preview */
+.retag .viewer { padding: 16px; }
+.retag .viewer .name { font-size: 13.5pt; line-height: 18pt; font-weight: 500; }
+.retag .viewer .bar { padding-left: 8px; }
+.retag .stage { border-radius: 16px; background-color: @retag_surface; }
+.retag .stage .iconbtn { min-width: 48px; min-height: 48px; margin: 0 12px; border-radius: 24px; background-color: alpha(@retag_surface_container_high, 0.85); color: @retag_on_surface; }
+.retag .stage .iconbtn:disabled { opacity: 0; }

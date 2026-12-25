@@ -28,37 +28,86 @@ Exporting twice, say from Lightroom and then again from Photoshop for a differen
 | Reads and writes | JPEG, PNG, TIFF, WebP, PSD, HEIC, AVIF, JPEG XL |
 | Reads only | RAW from Sony, Canon, Nikon, Fujifilm, Olympus / OM System, Panasonic, Leica, Pentax, Ricoh, Hasselblad, Phase One, Sigma, Samsung, GoPro and others, and DNG |
 
-Restoring is tested with real RAW files from a Sony A7 III, Canon EOS R6 and 80D, Nikon Z 6, Fujifilm X-T30 II, Olympus E-M1 Mark III, Panasonic S5, Pentax K-3 and Ricoh GR III. Writing is tested with JPEG, PNG, TIFF, WebP and PSD. The other formats rely on ExifTool's support and have not been tried here yet.
+Restoring is tested with real RAW files from a Sony A7 III, Canon EOS R6 and 80D, Nikon Z 6, Fujifilm X-T30 II, Olympus E-M1 Mark III, Panasonic S5, Pentax K-3 and Ricoh GR III. Writing is tested with JPEG, PNG, TIFF, WebP and PSD. HEIC, AVIF and JPEG XL were tried by hand.
 
-## Start it
+## Install
 
-You need [Node.js](https://nodejs.org) 22.15 or newer. Mac and Linux also need Perl, which most of them already have.
+**Windows:** Retag is a folder that runs without being installed. There is no download yet, so for now you build it yourself. Install [MSYS2](https://www.msys2.org), open its UCRT64 window, go to the `gtk` folder of this repository and run:
 
-- **Windows:** double-click `Retag.cmd`
-- **Mac and Linux:** run `sh retag.sh`
+```
+windows/setup.sh
+windows/package.sh
+```
 
-The first start downloads what the app needs.
+This makes `target/windows/Retag`. Put that folder anywhere you like and start `retag.exe` in it. Everything it needs is inside, ExifTool included. On screens set to 125 or 150 %, Retag looks smaller than other programs, because GTK only knows whole steps there.
+
+**Arch:** build and install the package in the `gtk/arch` folder. To remove it again: `sudo pacman -R retag`
+
+```
+cd gtk/arch
+makepkg -si
+```
+
+**Ubuntu 24.04 and other distributions:** you need GTK 4.14, libshumate, libsoup 3, ExifTool and Rust 1.92 or newer. On Ubuntu:
+
+```
+sudo apt install libgtk-4-dev libshumate-dev libsoup-3.0-dev libimage-exiftool-perl
+cd gtk
+cargo run --release
+```
+
+**Mac:** there is no ready-made app, and only automatic tests have run there so far. To try it from source, with [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
+
+```
+brew install gtk4 libshumate libsoup exiftool webp-pixbuf-loader adwaita-icon-theme
+cd gtk
+cargo run --release
+```
+
+## Keys
+
+| Key | |
+| --- | --- |
+| Ctrl+O, Ctrl+Shift+O | Add photos, add a folder |
+| Space or Enter | Show a photo large, and go back |
+| Left, Right | Previous and next photo in the large view |
+| Ctrl+A, Ctrl+Shift+A | Select all, select none |
+| Delete | Take photos off the list. The files stay. |
+| Ctrl+S | Write |
+| Escape in a field | Undo the change |
+| Ctrl+Delete in a field | Remove the value from the photos |
+
+## Make it yours
+
+The button at the top right switches between light, dark and the same as the system. You can also change every colour, the shapes and the font: see [Colours, shapes and fonts](docs/colours.md).
 
 ## Privacy
 
 Everything happens on your computer. Only the map goes online: OpenStreetMap receives the areas you view, the places you search for, and the coordinates of a spot when you ask for its city name. Photos are never sent anywhere.
 
-Presets, settings and undo copies are kept in the `data` folder next to the app.
+Presets, settings and undo copies are kept in `~/.local/share/retag` on Linux and in `%LOCALAPPDATA%\retag` on Windows. The menu behind the logo opens that folder. To use another one, set `RETAG_DATA`.
 
 ## Development
 
+Retag is written in Rust with GTK 4. In the `gtk` folder:
+
 ```
-npm ci
-npm test            # metadata engine
-npm run test:ui     # drives the real app window
-npm run assets      # regenerates colours, icons and fonts
+cargo test
 ```
 
-To include real RAW files in the tests, put some in a folder and set `RETAG_SAMPLES` to its path. [raw.pixls.us](https://raw.pixls.us) has public-domain ones.
+The window test needs a display. On Linux without one, use `xvfb-run -a -s "-screen 0 1400x900x24" cargo test`. On Windows, `windows/test.sh` tests the finished folder.
+
+| Setting | |
+| --- | --- |
+| `RETAG_SAMPLES=<folder>` | Tests restoring with your own RAW files. [raw.pixls.us](https://raw.pixls.us) has public-domain ones. |
+| `RETAG_PICTURES=<folder>` | Tests previews and writing with copies of your own photos |
+| `RETAG_ONLINE=1` | Includes the map |
+| `RETAG_SHOTS=<folder>` | Saves a picture of each step of the window test |
+| `RETAG_EXIFTOOL=<file>` | Uses this ExifTool, in case yours is in an unusual place |
 
 ## Built with
 
-[ExifTool](https://exiftool.org) by Phil Harvey through [exiftool-vendored](https://github.com/photostructure/exiftool-vendored.js), [Electron](https://www.electronjs.org), [Leaflet](https://leafletjs.com), [OpenStreetMap](https://www.openstreetmap.org/copyright), and [Material Symbols](https://fonts.google.com/icons) and Roboto Flex by Google. The photos in the screenshots are public-domain samples from raw.pixls.us.
+[ExifTool](https://exiftool.org) by Phil Harvey, [GTK](https://www.gtk.org), [gtk-rs](https://gtk-rs.org), [libshumate](https://gitlab.gnome.org/GNOME/libshumate), [OpenStreetMap](https://www.openstreetmap.org/copyright), and [Material Symbols](https://fonts.google.com/icons) and Roboto Flex by Google. The photos in the screenshots are public-domain samples from raw.pixls.us.
 
 ## Licence
 
@@ -66,4 +115,4 @@ Copyright © 2026 DrRemai
 
 Retag is free software. You may use, change and share it under the terms of the [GNU General Public License](LICENSE), version 3 or any later version. If you pass on a changed version, its source must stay open under the same licence. It comes without any warranty.
 
-The parts it is built with keep their own licences, including the icons (Apache 2.0) and the font (SIL Open Font License).
+The parts it is built with keep their own licences, including the icons (Apache 2.0) and the font (SIL Open Font License). The Windows folder has the texts of all of them in `licenses`.
